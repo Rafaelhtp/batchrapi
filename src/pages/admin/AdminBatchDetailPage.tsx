@@ -1,0 +1,344 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Calculator, ShoppingCart } from 'lucide-react';
+import { toast } from 'sonner';
+import { apiFetch, ApiError } from '../../lib/api';
+import type { BatchListItem, BatchProductItem, BatchStatus, OrderStatus, PickupSlot } from '../../lib/types';
+import {
+  BATCH_STATUS_META,
+  formatDateTimeWIB,
+  formatDateWIB,
+  formatRupiah,
+  formatTimeWIB,
+  ORDER_STATUS_META,
+} from '../../lib/utils';
+import { AdminLayout } from '../../components/domain/AdminLayout';
+import { QuotaBar } from '../../components/domain/QuotaBar';
+import { Button, Skeleton } from '../../components/ui/primitives';
+
+interface BatchOrderRow {
+  id: number;
+  code: string;
+  status: OrderStatus;
+  total_amount: number;
+  paid_amount: number;
+  pickup_code: string;
+  buyer_name: string;
+  buyer_phone: string;
+  slot_start: string;
+  slot_end: string;
+}
+
+export function AdminBatchDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+
+  const [batch, setBatch] = useState<BatchListItem | null>(null);
+  const [products, setProducts] = useState<BatchProductItem[]>([]);
+  const [slots, setSlots] = useState<PickupSlot[]>([]);
+  const [orders, setOrders] = useState<BatchOrderRow[]>([]);
+  const [latestSL, setLatestSL] = useState<{ id: number; total_estimated_cost: number; generated_at: string } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'orders' | 'slots' | 'products'>('orders');
+  const [generating, setGenerating] = useState(false);
+
+  const loadDetail = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await apiFetch<{
+        batch: BatchListItem;
+        products: BatchProductItem[];
+        pickupSlots: PickupSlot[];
+        orders: BatchOrderRow[];
+        latestShoppingList: { id: number; total_estimated_cost: number; generated_at: string } | null;
+      }>(`/api/admin/batches/${id}`);
+      setBatch(res.batch);
+      setProducts(res.products);
+      setSlots(res.pickupSlots);
+      setOrders(res.orders);
+      setLatestSL(res.latestShoppingList);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat detail batch.');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail]);
+
+  const handleStatusChange = async (newStatus: BatchStatus) => {
+    if (!batch) return;
+    try {
+      await apiFetch(`/api/admin/batches/${batch.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: newStatus }),
+      });
+      toast.success(`Status batch diubah ke ${BATCH_STATUS_META[newStatus].label}.`);
+      await loadDetail();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal mengubah status batch.');
+    }
+  };
+
+  const handleGenerateShoppingList = async () => {
+    if (!batch) return;
+    setGenerating(true);
+    try {
+      await apiFetch(`/api/admin/batches/${batch.id}/shopping-list`, { method: 'POST' });
+      toast.success('Daftar belanja bahan baku (BoM) berhasil di-generate!');
+      navigate(`/admin/batches/${batch.id}/shopping-list`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal membuat daftar belanja.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleMarkOrderReady = async (orderId: number) => {
+    try {
+      await apiFetch(`/api/admin/orders/${orderId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'ready' }),
+      });
+      toast.success('Pesanan ditandai Siap Diambil dan notifikasi dikirim ke pembeli.');
+      await loadDetail();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memperbarui status pesanan.');
+    }
+  };
+
+  if (loading || !batch) {
+    return (
+      <AdminLayout title="Detail Batch">
+        <Skeleton className="h-44 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </AdminLayout>
+    );
+  }
+
+  const canGenerateBoM = batch.status === 'closed' || batch.status === 'production';
+
+  return (
+    <AdminLayout
+      title={batch.name}
+      subtitle={`Tutup PO: ${formatDateTimeWIB(batch.close_at)} · Pickup: ${formatDateWIB(batch.pickup_start)}`}
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          {latestSL && (
+            <Link
+              to={`/admin/batches/${batch.id}/shopping-list`}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              Lihat Daftar Belanja
+            </Link>
+          )}
+          <Button
+            size="sm"
+            variant="accent"
+            disabled={!canGenerateBoM || generating}
+            title={
+              canGenerateBoM
+                ? 'Hitung kebutuhan belanja bahan baku otomatis'
+                : 'Tutup batch PO terlebih dahulu untuk menghitung daftar belanja'
+            }
+            onClick={() => void handleGenerateShoppingList()}
+          >
+            <Calculator className="w-4 h-4" />
+            {generating ? 'Menghitung BoM...' : 'Generate Daftar Belanja'}
+          </Button>
+        </div>
+      }
+    >
+      <Link
+        to="/admin/batches"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-stone-900"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        Kembali ke Daftar Batch
+      </Link>
+
+      {/* Status & Quota Control Bar */}
+      <section className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs text-stone-500">Status Siklus Batch</div>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {(['open', 'closed', 'production', 'done'] as BatchStatus[]).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => void handleStatusChange(st)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                    batch.status === st
+                      ? 'bg-stone-900 text-white border-stone-900'
+                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+                  }`}
+                >
+                  {BATCH_STATUS_META[st].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!canGenerateBoM && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 max-w-sm">
+              Ubah status ke <strong>PO Ditutup</strong> untuk mengaktifkan tombol <em>Generate Daftar Belanja (BoM)</em>.
+            </p>
+          )}
+        </div>
+
+        <QuotaBar booked={batch.booked_quota} max={batch.max_quota} />
+      </section>
+
+      {/* Tabs */}
+      <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
+        {(
+          [
+            { id: 'orders', label: `Pesanan (${orders.length})` },
+            { id: 'slots', label: `Slot Pickup (${slots.length})` },
+            { id: 'products', label: `Produk & Kuota (${products.length})` },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              tab === t.id ? 'bg-white text-stone-950 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'orders' && (
+        <div className="bg-white border border-stone-200 rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
+                  <th className="py-3 px-4">Order</th>
+                  <th className="py-3 px-4">Pembeli</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Terbayar / Total</th>
+                  <th className="py-3 px-4">Pickup Code</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-xs text-stone-500">
+                      Belum ada pesanan masuk pada batch ini.
+                    </td>
+                  </tr>
+                ) : (
+                  orders.map((ord) => {
+                    const meta = ORDER_STATUS_META[ord.status];
+                    return (
+                      <tr key={ord.id} className="hover:bg-stone-50">
+                        <td className="py-3 px-4 font-mono text-xs font-bold text-stone-900">
+                          {ord.code}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="text-xs font-semibold text-stone-900">{ord.buyer_name}</div>
+                          <div className="text-[11px] text-stone-500 font-mono">
+                            {formatTimeWIB(ord.slot_start).replace(' WIB', '')}–{formatTimeWIB(ord.slot_end)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`text-xs font-bold ${meta.textClass}`}>{meta.label}</span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-xs">
+                          <strong>{formatRupiah(ord.paid_amount)}</strong> / {formatRupiah(ord.total_amount)}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs font-bold text-stone-800">
+                          {ord.pickup_code}
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          {ord.status === 'paid' && (
+                            <Button size="sm" variant="outline" onClick={() => void handleMarkOrderReady(ord.id)}>
+                              Tandai Siap
+                            </Button>
+                          )}
+                          <Link
+                            to={`/orders/${ord.id}`}
+                            className="text-xs font-semibold text-[#0EA5E9] hover:underline"
+                          >
+                            Detail
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'slots' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {slots.map((slot) => (
+            <div key={slot.id} className="bg-white border border-stone-200 rounded-xl p-4 space-y-2">
+              <div className="text-xs text-stone-500">{formatDateWIB(slot.start_time)}</div>
+              <div className="text-base font-bold font-mono tabular-nums text-stone-900">
+                {formatTimeWIB(slot.start_time).replace(' WIB', '')} – {formatTimeWIB(slot.end_time)}
+              </div>
+              <QuotaBar
+                booked={slot.booked_count}
+                max={slot.capacity}
+                label="Kapasitas Slot"
+                compact
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'products' && (
+        <div className="bg-white border border-stone-200 rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
+                  <th className="py-3 px-4">Produk</th>
+                  <th className="py-3 px-4 text-right">Harga Batch</th>
+                  <th className="py-3 px-4 text-right">Terpesan / Kuota</th>
+                  <th className="py-3 px-4">Resep BoM</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {products.map((p) => (
+                  <tr key={p.id}>
+                    <td className="py-3 px-4 font-semibold text-stone-900">{p.name}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">
+                      {formatRupiah(p.effective_price)} / {p.unit}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
+                      {p.booked_qty} / {p.quota}
+                    </td>
+                    <td className="py-3 px-4 text-xs">
+                      {p.has_recipe ? (
+                        <span className="text-emerald-700 font-semibold">Resep tersedia</span>
+                      ) : (
+                        <Link to="/admin/products" className="text-amber-700 font-semibold underline">
+                          Belum ada resep
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </AdminLayout>
+  );
+}

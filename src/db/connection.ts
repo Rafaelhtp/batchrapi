@@ -1,0 +1,206 @@
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
+
+export type DB = Database.Database;
+
+export const SCHEMA_SQL = `
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 5000;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('buyer', 'admin')),
+  phone TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  city TEXT NOT NULL DEFAULT 'Bandung',
+  description TEXT NOT NULL DEFAULT '',
+  whatsapp TEXT NOT NULL DEFAULT '',
+  logo_url TEXT NOT NULL DEFAULT '',
+  dp_percentage INTEGER NOT NULL DEFAULT 50 CHECK (dp_percentage >= 10 AND dp_percentage <= 90),
+  bank_info TEXT NOT NULL DEFAULT 'BCA 1234567890 a.n. Pemilik Toko',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  unit TEXT NOT NULL,
+  price INTEGER NOT NULL CHECK (price >= 0),
+  image_url TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ingredients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  current_stock REAL NOT NULL DEFAULT 0 CHECK (current_stock >= 0),
+  unit_cost INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL UNIQUE REFERENCES products(id) ON DELETE CASCADE,
+  yield_qty REAL NOT NULL CHECK (yield_qty > 0),
+  yield_unit TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS recipe_ingredients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+  ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE RESTRICT,
+  qty REAL NOT NULL CHECK (qty > 0),
+  unit TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  open_at TEXT NOT NULL,
+  close_at TEXT NOT NULL,
+  pickup_start TEXT NOT NULL,
+  pickup_end TEXT NOT NULL,
+  max_quota INTEGER NOT NULL CHECK (max_quota > 0),
+  booked_quota INTEGER NOT NULL DEFAULT 0 CHECK (booked_quota >= 0),
+  dp_percentage INTEGER NOT NULL DEFAULT 50 CHECK (dp_percentage >= 10 AND dp_percentage <= 90),
+  status TEXT NOT NULL CHECK (status IN ('open', 'closed', 'production', 'done')),
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS batch_products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+  price_override INTEGER CHECK (price_override IS NULL OR price_override >= 0),
+  quota INTEGER NOT NULL CHECK (quota > 0),
+  booked_qty INTEGER NOT NULL DEFAULT 0 CHECK (booked_qty >= 0),
+  UNIQUE(batch_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS pickup_slots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  capacity INTEGER NOT NULL CHECK (capacity > 0),
+  booked_count INTEGER NOT NULL DEFAULT 0 CHECK (booked_count >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE RESTRICT,
+  buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  code TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL CHECK (status IN ('pending_payment', 'dp_paid', 'paid', 'ready', 'picked_up', 'cancelled')),
+  payment_mode TEXT NOT NULL DEFAULT 'dp' CHECK (payment_mode IN ('dp', 'full')),
+  total_amount INTEGER NOT NULL CHECK (total_amount >= 0),
+  dp_amount INTEGER NOT NULL DEFAULT 0 CHECK (dp_amount >= 0),
+  paid_amount INTEGER NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+  pickup_slot_id INTEGER NOT NULL REFERENCES pickup_slots(id) ON DELETE RESTRICT,
+  pickup_code TEXT NOT NULL UNIQUE,
+  buyer_note TEXT NOT NULL DEFAULT '',
+  idempotency_key TEXT UNIQUE,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  batch_product_id INTEGER NOT NULL REFERENCES batch_products(id) ON DELETE RESTRICT,
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+  subtotal INTEGER NOT NULL CHECK (subtotal >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('dp', 'settlement')),
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  proof_url TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'verified', 'rejected')),
+  verified_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  verified_at TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shopping_lists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+  generated_at TEXT NOT NULL,
+  total_estimated_cost INTEGER NOT NULL DEFAULT 0 CHECK (total_estimated_cost >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS shopping_list_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  shopping_list_id INTEGER NOT NULL REFERENCES shopping_lists(id) ON DELETE CASCADE,
+  ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE RESTRICT,
+  required_qty REAL NOT NULL CHECK (required_qty >= 0),
+  stock_qty REAL NOT NULL CHECK (stock_qty >= 0),
+  to_buy_qty REAL NOT NULL CHECK (to_buy_qty >= 0),
+  estimated_cost INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  link TEXT NOT NULL DEFAULT '/',
+  is_read INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_stores_owner ON stores(owner_id);
+CREATE INDEX IF NOT EXISTS idx_products_store ON products(store_id);
+CREATE INDEX IF NOT EXISTS idx_ingredients_store ON ingredients(store_id);
+CREATE INDEX IF NOT EXISTS idx_batches_store_status ON batches(store_id, status);
+CREATE INDEX IF NOT EXISTS idx_orders_batch ON orders(batch_id);
+CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
+`;
+
+export function createDatabase(dbPath?: string): DB {
+  const target = dbPath ?? process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'batchrapi.db');
+  if (target !== ':memory:') {
+    const dir = path.dirname(target);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+  const db = new Database(target);
+  db.exec(SCHEMA_SQL);
+  return db;
+}
+
+let singletonDb: DB | null = null;
+
+export function getDb(): DB {
+  if (!singletonDb) {
+    singletonDb = createDatabase();
+  }
+  return singletonDb;
+}

@@ -1,0 +1,920 @@
+import crypto from 'crypto';
+import type { DB } from '../db/connection.ts';
+
+export class DomainError extends Error {
+  public readonly statusCode: number;
+  public readonly code: string;
+
+  constructor(message: string, statusCode = 400, code = 'DOMAIN_ERROR') {
+    super(message);
+    this.name = 'DomainError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+const PICKUP_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function calculateDpAmount(totalAmount: number, dpPercentage: number): number {
+  const totalBig = BigInt(Math.round(totalAmount));
+  const pctBig = BigInt(Math.round(dpPercentage));
+  // Round up to nearest Rupiah using pure BigInt math (no floating-point drift)
+  const dpBig = (totalBig * pctBig + 99n) / 100n;
+  return Number(dpBig);
+}
+
+export function generateUniqueOrderCode(db: DB, now: Date = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  const datePart = `${y}${m}${d}`;
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const candidate = `PO-${datePart}-${suffix}`;
+    const existing = db.prepare('SELECT id FROM orders WHERE code = ?').get(candidate);
+    if (!existing) return candidate;
+  }
+  throw new DomainError('Gagal menghasilkan kode order unik.', 500, 'CODE_GEN_FAILED');
+}
+
+export function generateUniquePickupCode(db: DB): string {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const bytes = crypto.randomBytes(6);
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += PICKUP_CHARS[bytes[i] % PICKUP_CHARS.length];
+    }
+    const existing = db.prepare('SELECT id FROM orders WHERE pickup_code = ?').get(code);
+    if (!existing) return code;
+  }
+  throw new DomainError('Gagal menghasilkan kode pickup unik.', 500, 'PICKUP_CODE_FAILED');
+}
+
+export function createNotification(
+  db: DB,
+  userId: number,
+  type: string,
+  title: string,
+  message: string,
+  link: string,
+  createdAt?: string,
+) {
+  db.prepare(
+    `INSERT INTO notifications (user_id, type, title, message, link, is_read, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?)`,
+  ).run(userId, type, title, message, link, createdAt ?? new Date().toISOString());
+}
+
+export interface CheckoutItemInput {
+  batchProductId: number;
+  qty: number;
+}
+
+export interface CheckoutInput {
+  batchId: number;
+  pickupSlotId: number;
+  paymentMode: 'dp' | 'full';
+  items: CheckoutItemInput[];
+  buyerNote?: string;
+  proofUrl?: string;
+  idempotencyKey?: string;
+  now?: Date;
+}
+
+export interface CheckoutResult {
+  orderId: number;
+  code: string;
+  pickupCode: string;
+  status: string;
+  paymentMode: 'dp' | 'full';
+  totalAmount: number;
+  dpAmount: number;
+  paidAmount: number;
+  batchClosed: boolean;
+  replayed: boolean;
+}
+
+export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): CheckoutResult {
+  if (!input.items || input.items.length === 0) {
+    throw new DomainError('Pilih minimal 1 produk untuk dipesan.', 400, 'EMPTY_ITEMS');
+  }
+
+  const nowDate = input.now ?? new Date();
+  const nowIso = nowDate.toISOString();
+
+  const tx = db.transaction((): CheckoutResult => {
+    // 1. Idempotency check (anti double-submit)
+    if (input.idempotencyKey) {
+      const existingOrder = db
+        .prepare(
+          `SELECT id, code, pickup_code, status, payment_mode, total_amount, dp_amount, paid_amount, batch_id
+           FROM orders WHERE idempotency_key = ?`,
+        )
+        .get(input.idempotencyKey) as
+        | {
+            id: number;
+            code: string;
+            pickup_code: string;
+            status: string;
+            payment_mode: 'dp' | 'full';
+            total_amount: number;
+            dp_amount: number;
+            paid_amount: number;
+            batch_id: number;
+          }
+        | undefined;
+
+      if (existingOrder) {
+        const b = db.prepare('SELECT status FROM batches WHERE id = ?').get(existingOrder.batch_id) as {
+          status: string;
+        };
+        return {
+          orderId: existingOrder.id,
+          code: existingOrder.code,
+          pickupCode: existingOrder.pickup_code,
+          status: existingOrder.status,
+          paymentMode: existingOrder.payment_mode,
+          totalAmount: existingOrder.total_amount,
+          dpAmount: existingOrder.dp_amount,
+          paidAmount: existingOrder.paid_amount,
+          batchClosed: b.status === 'closed',
+          replayed: true,
+        };
+      }
+    }
+
+    // 2. Load & validate batch status + open/close window
+    const batch = db
+      .prepare(
+        `SELECT b.id, b.store_id, b.name, b.open_at, b.close_at, b.max_quota, b.booked_quota, b.dp_percentage, b.status,
+                s.owner_id
+         FROM batches b
+         JOIN stores s ON s.id = b.store_id
+         WHERE b.id = ?`,
+      )
+      .get(input.batchId) as
+      | {
+          id: number;
+          store_id: number;
+          name: string;
+          open_at: string;
+          close_at: string;
+          max_quota: number;
+          booked_quota: number;
+          dp_percentage: number;
+          status: string;
+          owner_id: number;
+        }
+      | undefined;
+
+    if (!batch) {
+      throw new DomainError('Batch Pre-Order tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
+    }
+
+    if (batch.status !== 'open') {
+      throw new DomainError('Batch ini sudah ditutup dan tidak menerima pesanan baru.', 409, 'BATCH_CLOSED');
+    }
+
+    const nowMs = nowDate.getTime();
+    const openMs = Date.parse(batch.open_at);
+    const closeMs = Date.parse(batch.close_at);
+
+    if (nowMs < openMs) {
+      throw new DomainError('Periode Open PO untuk batch ini belum dibuka.', 409, 'BATCH_NOT_OPEN_YET');
+    }
+
+    if (nowMs > closeMs) {
+      db.prepare(`UPDATE batches SET status = 'closed' WHERE id = ? AND status = 'open'`).run(batch.id);
+      throw new DomainError('Batas waktu pemesanan batch ini sudah berakhir.', 409, 'BATCH_EXPIRED');
+    }
+
+    // 3. Validate & merge duplicate batchProductIds in request
+    const mergedMap = new Map<number, number>();
+    for (const item of input.items) {
+      if (!Number.isInteger(item.qty) || item.qty <= 0) {
+        throw new DomainError('Jumlah produk harus berupa bilangan bulat positif.', 400, 'INVALID_QTY');
+      }
+      mergedMap.set(item.batchProductId, (mergedMap.get(item.batchProductId) ?? 0) + item.qty);
+    }
+
+    let totalQtyRequested = 0;
+    const resolvedItems: Array<{
+      batchProductId: number;
+      productName: string;
+      qty: number;
+      unitPrice: number;
+      subtotal: number;
+    }> = [];
+
+    for (const [bpId, qty] of mergedMap.entries()) {
+      const bp = db
+        .prepare(
+          `SELECT bp.id, bp.batch_id, bp.price_override, bp.quota, bp.booked_qty,
+                  p.name as product_name, p.price as default_price
+           FROM batch_products bp
+           JOIN products p ON p.id = bp.product_id
+           WHERE bp.id = ?`,
+        )
+        .get(bpId) as
+        | {
+            id: number;
+            batch_id: number;
+            price_override: number | null;
+            quota: number;
+            booked_qty: number;
+            product_name: string;
+            default_price: number;
+          }
+        | undefined;
+
+      if (!bp || bp.batch_id !== batch.id) {
+        throw new DomainError('Produk tidak tersedia pada batch ini (tidak boleh mencampur batch).', 400, 'BATCH_MISMATCH');
+      }
+
+      const remainingProductQuota = bp.quota - bp.booked_qty;
+      if (qty > remainingProductQuota) {
+        throw new DomainError(
+          remainingProductQuota <= 0
+            ? `Kuota habis untuk ${bp.product_name}.`
+            : `Kuota ${bp.product_name} tersisa ${remainingProductQuota}.`,
+          409,
+          'QUOTA_EXCEEDED',
+        );
+      }
+
+      const unitPrice = bp.price_override !== null ? bp.price_override : bp.default_price;
+      const subtotal = Number(BigInt(unitPrice) * BigInt(qty));
+      totalQtyRequested += qty;
+      resolvedItems.push({
+        batchProductId: bp.id,
+        productName: bp.product_name,
+        qty,
+        unitPrice,
+        subtotal,
+      });
+    }
+
+    // 4. Validate batch-level quota
+    const remainingBatchQuota = batch.max_quota - batch.booked_quota;
+    if (totalQtyRequested > remainingBatchQuota) {
+      throw new DomainError(
+        remainingBatchQuota <= 0
+          ? 'Kuota habis untuk batch ini.'
+          : `Kuota batch tersisa ${remainingBatchQuota}, tidak mencukupi untuk ${totalQtyRequested} item.`,
+        409,
+        'QUOTA_EXCEEDED',
+      );
+    }
+
+    // 5. Validate pickup slot capacity atomically
+    const slot = db
+      .prepare(
+        `SELECT id, batch_id, capacity, booked_count
+         FROM pickup_slots
+         WHERE id = ?`,
+      )
+      .get(input.pickupSlotId) as
+      | { id: number; batch_id: number; capacity: number; booked_count: number }
+      | undefined;
+
+    if (!slot || slot.batch_id !== batch.id) {
+      throw new DomainError('Slot pengambilan tidak ditemukan untuk batch ini.', 400, 'SLOT_NOT_FOUND');
+    }
+
+    if (slot.booked_count >= slot.capacity) {
+      throw new DomainError('Slot pengambilan yang dipilih sudah penuh.', 409, 'SLOT_FULL');
+    }
+
+    // 6. Compute integer Rupiah totals
+    const totalAmount = resolvedItems.reduce((acc, item) => acc + item.subtotal, 0);
+    const dpAmount =
+      input.paymentMode === 'dp'
+        ? calculateDpAmount(totalAmount, batch.dp_percentage)
+        : totalAmount;
+
+    const code = generateUniqueOrderCode(db, nowDate);
+    const pickupCode = generateUniquePickupCode(db);
+
+    // 7. Insert order & items
+    const orderRes = db
+      .prepare(
+        `INSERT INTO orders (
+          batch_id, buyer_id, code, status, payment_mode,
+          total_amount, dp_amount, paid_amount, pickup_slot_id,
+          pickup_code, buyer_note, idempotency_key, created_at
+        ) VALUES (?, ?, ?, 'pending_payment', ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        batch.id,
+        buyerId,
+        code,
+        input.paymentMode,
+        totalAmount,
+        dpAmount,
+        slot.id,
+        pickupCode,
+        input.buyerNote?.trim() ?? '',
+        input.idempotencyKey ?? null,
+        nowIso,
+      );
+
+    const orderId = Number(orderRes.lastInsertRowid);
+
+    const insertItemStmt = db.prepare(
+      `INSERT INTO order_items (order_id, batch_product_id, qty, unit_price, subtotal)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    const updateBpStmt = db.prepare(
+      `UPDATE batch_products
+       SET booked_qty = booked_qty + ?
+       WHERE id = ? AND booked_qty + ? <= quota`,
+    );
+
+    for (const item of resolvedItems) {
+      insertItemStmt.run(orderId, item.batchProductId, item.qty, item.unitPrice, item.subtotal);
+      const upd = updateBpStmt.run(item.qty, item.batchProductId, item.qty);
+      if (upd.changes !== 1) {
+        throw new DomainError(`Kuota habis untuk ${item.productName}.`, 409, 'QUOTA_EXCEEDED');
+      }
+    }
+
+    // 8. Atomic increment pickup slot & batch booked_quota
+    const slotUpd = db
+      .prepare(
+        `UPDATE pickup_slots
+         SET booked_count = booked_count + 1
+         WHERE id = ? AND booked_count < capacity`,
+      )
+      .run(slot.id);
+    if (slotUpd.changes !== 1) {
+      throw new DomainError('Slot pengambilan yang dipilih sudah penuh.', 409, 'SLOT_FULL');
+    }
+
+    const batchUpd = db
+      .prepare(
+        `UPDATE batches
+         SET booked_quota = booked_quota + ?
+         WHERE id = ? AND booked_quota + ? <= max_quota`,
+      )
+      .run(totalQtyRequested, batch.id, totalQtyRequested);
+    if (batchUpd.changes !== 1) {
+      throw new DomainError('Kuota habis untuk batch ini.', 409, 'QUOTA_EXCEEDED');
+    }
+
+    // 9. Optional initial payment proof attached during checkout
+    if (input.proofUrl && input.proofUrl.trim().length > 0) {
+      const paymentType = input.paymentMode === 'dp' ? 'dp' : 'settlement';
+      const paymentAmount = input.paymentMode === 'dp' ? dpAmount : totalAmount;
+      db.prepare(
+        `INSERT INTO payments (order_id, type, amount, proof_url, status, note, created_at)
+         VALUES (?, ?, ?, ?, 'pending', 'Upload bukti transfer saat checkout', ?)`,
+      ).run(orderId, paymentType, paymentAmount, input.proofUrl.trim(), nowIso);
+    }
+
+    // 10. Auto-close batch if quota exhausted
+    const updatedBatch = db
+      .prepare('SELECT max_quota, booked_quota FROM batches WHERE id = ?')
+      .get(batch.id) as { max_quota: number; booked_quota: number };
+
+    const remainingAnyProduct = db
+      .prepare('SELECT COUNT(*) as cnt FROM batch_products WHERE batch_id = ? AND booked_qty < quota')
+      .get(batch.id) as { cnt: number };
+
+    let batchClosed = false;
+    if (updatedBatch.booked_quota >= updatedBatch.max_quota || remainingAnyProduct.cnt === 0) {
+      db.prepare(`UPDATE batches SET status = 'closed' WHERE id = ?`).run(batch.id);
+      batchClosed = true;
+    }
+
+    // 11. Notify store admin
+    const buyer = db.prepare('SELECT name FROM users WHERE id = ?').get(buyerId) as { name: string } | undefined;
+    createNotification(
+      db,
+      batch.owner_id,
+      'new_order',
+      `Pesanan baru ${code}`,
+      `${buyer?.name ?? 'Pembeli'} memesan ${totalQtyRequested} item di ${batch.name}.`,
+      `/admin/batches/${batch.id}`,
+      nowIso,
+    );
+
+    return {
+      orderId,
+      code,
+      pickupCode,
+      status: 'pending_payment',
+      paymentMode: input.paymentMode,
+      totalAmount,
+      dpAmount,
+      paidAmount: 0,
+      batchClosed,
+      replayed: false,
+    };
+  });
+
+  // SQLite BEGIN IMMEDIATE acquires an exclusive write lock before reading quota,
+  // guaranteeing strict serializability against concurrent checkouts.
+  return tx.immediate();
+}
+
+export interface SubmitPaymentInput {
+  type: 'dp' | 'settlement';
+  amount?: number;
+  proofUrl: string;
+  note?: string;
+}
+
+export function submitPayment(db: DB, buyerId: number, orderId: number, input: SubmitPaymentInput) {
+  if (!input.proofUrl || !input.proofUrl.trim()) {
+    throw new DomainError('Bukti transfer wajib diunggah.', 400, 'PROOF_REQUIRED');
+  }
+
+  const nowIso = new Date().toISOString();
+
+  const tx = db.transaction(() => {
+    const order = db
+      .prepare(
+        `SELECT o.id, o.code, o.buyer_id, o.status, o.payment_mode, o.total_amount, o.dp_amount, o.paid_amount,
+                b.store_id, s.owner_id
+         FROM orders o
+         JOIN batches b ON b.id = o.batch_id
+         JOIN stores s ON s.id = b.store_id
+         WHERE o.id = ?`,
+      )
+      .get(orderId) as
+      | {
+          id: number;
+          code: string;
+          buyer_id: number;
+          status: string;
+          payment_mode: 'dp' | 'full';
+          total_amount: number;
+          dp_amount: number;
+          paid_amount: number;
+          store_id: number;
+          owner_id: number;
+        }
+      | undefined;
+
+    if (!order) {
+      throw new DomainError('Pesanan tidak ditemukan.', 404, 'ORDER_NOT_FOUND');
+    }
+    if (order.buyer_id !== buyerId) {
+      throw new DomainError('Anda tidak berhak mengunggah pembayaran untuk pesanan ini.', 403, 'FORBIDDEN');
+    }
+    if (order.status === 'cancelled') {
+      throw new DomainError('Pesanan yang dibatalkan tidak bisa dibayar.', 409, 'ORDER_CANCELLED');
+    }
+    if (order.status === 'paid' || order.status === 'ready' || order.status === 'picked_up') {
+      throw new DomainError('Pesanan ini sudah lunas.', 409, 'ALREADY_PAID');
+    }
+
+    // Critical Business Rule #4: Order tidak bisa lanjut pelunasan sebelum DP verified (jika mode DP)
+    if (order.payment_mode === 'dp' && input.type === 'settlement' && order.status !== 'dp_paid') {
+      throw new DomainError(
+        'Pelunasan hanya bisa diunggah setelah pembayaran DP diverifikasi oleh penjual.',
+        409,
+        'DP_NOT_VERIFIED',
+      );
+    }
+
+    if (order.payment_mode === 'dp' && input.type === 'dp' && order.status === 'dp_paid') {
+      throw new DomainError('DP sudah diverifikasi. Silakan lanjutkan dengan pelunasan.', 409, 'DP_ALREADY_PAID');
+    }
+
+    const pendingSame = db
+      .prepare(`SELECT id FROM payments WHERE order_id = ? AND type = ? AND status = 'pending'`)
+      .get(order.id, input.type);
+    if (pendingSame) {
+      throw new DomainError('Masih ada bukti pembayaran yang menunggu verifikasi admin.', 409, 'PAYMENT_PENDING');
+    }
+
+    const remaining = order.total_amount - order.paid_amount;
+    let expectedAmount: number;
+    if (input.type === 'dp') {
+      expectedAmount = order.dp_amount;
+    } else {
+      expectedAmount = remaining;
+    }
+
+    const amount = input.amount && input.amount > 0 ? Math.round(input.amount) : expectedAmount;
+    if (amount > remaining) {
+      throw new DomainError(`Nominal pembayaran melebihi sisa tagihan (Rp ${remaining}).`, 400, 'AMOUNT_EXCEEDS');
+    }
+
+    const res = db
+      .prepare(
+        `INSERT INTO payments (order_id, type, amount, proof_url, status, note, created_at)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
+      )
+      .run(order.id, input.type, amount, input.proofUrl.trim(), input.note?.trim() ?? '', nowIso);
+
+    createNotification(
+      db,
+      order.owner_id,
+      'payment_submitted',
+      `Bukti ${input.type === 'dp' ? 'DP' : 'Pelunasan'} masuk (${order.code})`,
+      `Menunggu verifikasi sebesar Rp ${amount.toLocaleString('id-ID')}.`,
+      `/admin/payments`,
+      nowIso,
+    );
+
+    return {
+      id: Number(res.lastInsertRowid),
+      orderId: order.id,
+      type: input.type,
+      amount,
+      proofUrl: input.proofUrl.trim(),
+      status: 'pending' as const,
+      createdAt: nowIso,
+    };
+  });
+
+  return tx.immediate();
+}
+
+export function verifyPayment(
+  db: DB,
+  adminUserId: number,
+  paymentId: number,
+  decision: 'verified' | 'rejected',
+  note = '',
+) {
+  const trimmedNote = note.trim();
+  if (decision === 'rejected' && trimmedNote.length < 3) {
+    throw new DomainError('Alasan penolakan pembayaran wajib diisi minimal 3 karakter.', 400, 'REJECT_NOTE_REQUIRED');
+  }
+
+  const nowIso = new Date().toISOString();
+
+  const tx = db.transaction(() => {
+    const payment = db
+      .prepare(
+        `SELECT p.id, p.order_id, p.type, p.amount, p.status,
+                o.code as order_code, o.buyer_id, o.status as order_status, o.total_amount, o.paid_amount,
+                s.owner_id as store_owner_id
+         FROM payments p
+         JOIN orders o ON o.id = p.order_id
+         JOIN batches b ON b.id = o.batch_id
+         JOIN stores s ON s.id = b.store_id
+         WHERE p.id = ?`,
+      )
+      .get(paymentId) as
+      | {
+          id: number;
+          order_id: number;
+          type: 'dp' | 'settlement';
+          amount: number;
+          status: 'pending' | 'verified' | 'rejected';
+          order_code: string;
+          buyer_id: number;
+          order_status: string;
+          total_amount: number;
+          paid_amount: number;
+          store_owner_id: number;
+        }
+      | undefined;
+
+    if (!payment) {
+      throw new DomainError('Data pembayaran tidak ditemukan.', 404, 'PAYMENT_NOT_FOUND');
+    }
+
+    if (payment.store_owner_id !== adminUserId) {
+      throw new DomainError('Anda tidak berhak memverifikasi pembayaran toko lain.', 403, 'FORBIDDEN');
+    }
+
+    // Critical Business Rule #2: No double payment verification
+    if (payment.status !== 'pending') {
+      throw new DomainError('Pembayaran ini sudah diproses sebelumnya dan tidak bisa diverifikasi ulang.', 409, 'ALREADY_PROCESSED');
+    }
+
+    db.prepare(
+      `UPDATE payments
+       SET status = ?, verified_by = ?, verified_at = ?, note = ?
+       WHERE id = ? AND status = 'pending'`,
+    ).run(decision, adminUserId, nowIso, trimmedNote || (decision === 'verified' ? 'Diverifikasi admin' : ''), payment.id);
+
+    let newOrderStatus = payment.order_status;
+    let newPaidAmount = payment.paid_amount;
+
+    if (decision === 'verified') {
+      newPaidAmount = payment.paid_amount + payment.amount;
+      if (newPaidAmount >= payment.total_amount) {
+        newOrderStatus = 'paid';
+      } else if (payment.type === 'dp') {
+        newOrderStatus = 'dp_paid';
+      }
+
+      db.prepare(`UPDATE orders SET paid_amount = ?, status = ? WHERE id = ?`).run(
+        newPaidAmount,
+        newOrderStatus,
+        payment.order_id,
+      );
+
+      createNotification(
+        db,
+        payment.buyer_id,
+        'payment_verified',
+        `Pembayaran ${payment.type === 'dp' ? 'DP' : 'Pelunasan'} diterima`,
+        newOrderStatus === 'paid'
+          ? `Pesanan ${payment.order_code} sudah LUNAS. Siap diproduksi!`
+          : `DP pesanan ${payment.order_code} telah diverifikasi. Sisa tagihan: Rp ${(payment.total_amount - newPaidAmount).toLocaleString('id-ID')}.`,
+        `/orders/${payment.order_id}`,
+        nowIso,
+      );
+    } else {
+      createNotification(
+        db,
+        payment.buyer_id,
+        'payment_rejected',
+        `Bukti pembayaran ditolak (${payment.order_code})`,
+        `Alasan: ${trimmedNote}. Silakan unggah ulang bukti transfer yang valid.`,
+        `/orders/${payment.order_id}`,
+        nowIso,
+      );
+    }
+
+    return {
+      paymentId: payment.id,
+      paymentStatus: decision,
+      orderId: payment.order_id,
+      orderStatus: newOrderStatus,
+      paidAmount: newPaidAmount,
+      remainingAmount: Math.max(0, payment.total_amount - newPaidAmount),
+    };
+  });
+
+  return tx.immediate();
+}
+
+export interface ShoppingListSnapshotItem {
+  ingredientId: number;
+  ingredientName: string;
+  unit: string;
+  unitCost: number;
+  requiredQty: number;
+  stockQty: number;
+  toBuyQty: number;
+  estimatedCost: number;
+}
+
+export interface ShoppingListSnapshot {
+  id: number;
+  batchId: number;
+  generatedAt: string;
+  totalEstimatedCost: number;
+  activeOrderCount: number;
+  items: ShoppingListSnapshotItem[];
+}
+
+function roundQty(val: number): number {
+  return Math.round(val * 10000) / 10000;
+}
+
+export function generateShoppingList(
+  db: DB,
+  adminUserId: number,
+  batchId: number,
+): ShoppingListSnapshot {
+  const nowIso = new Date().toISOString();
+
+  const tx = db.transaction((): ShoppingListSnapshot => {
+    const batch = db
+      .prepare(
+        `SELECT b.id, b.store_id, b.status, s.owner_id
+         FROM batches b
+         JOIN stores s ON s.id = b.store_id
+         WHERE b.id = ?`,
+      )
+      .get(batchId) as { id: number; store_id: number; status: string; owner_id: number } | undefined;
+
+    if (!batch) {
+      throw new DomainError('Batch tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
+    }
+    if (batch.owner_id !== adminUserId) {
+      throw new DomainError('Anda tidak berhak mengakses batch toko lain.', 403, 'FORBIDDEN');
+    }
+    if (batch.status !== 'closed' && batch.status !== 'production') {
+      throw new DomainError(
+        'Daftar belanja hanya bisa di-generate saat status batch sudah Closed (tutup PO).',
+        409,
+        'BATCH_NOT_CLOSED',
+      );
+    }
+
+    const activeOrdersRow = db
+      .prepare(
+        `SELECT COUNT(*) as cnt
+         FROM orders
+         WHERE batch_id = ? AND status IN ('dp_paid', 'paid', 'ready', 'picked_up')`,
+      )
+      .get(batch.id) as { cnt: number };
+
+    // Explode active orders (status >= dp_paid) -> order_items -> product -> recipe -> recipe_ingredients
+    const bomRows = db
+      .prepare(
+        `SELECT
+           ing.id as ingredient_id,
+           ing.name as ingredient_name,
+           ing.unit as ingredient_unit,
+           ing.current_stock as stock_qty,
+           ing.unit_cost as unit_cost,
+           SUM((CAST(oi.qty AS REAL) / r.yield_qty) * ri.qty) as required_qty
+         FROM orders o
+         JOIN order_items oi ON oi.order_id = o.id
+         JOIN batch_products bp ON bp.id = oi.batch_product_id
+         JOIN recipes r ON r.product_id = bp.product_id
+         JOIN recipe_ingredients ri ON ri.recipe_id = r.id
+         JOIN ingredients ing ON ing.id = ri.ingredient_id
+         WHERE o.batch_id = ?
+           AND o.status IN ('dp_paid', 'paid', 'ready', 'picked_up')
+         GROUP BY ing.id, ing.name, ing.unit, ing.current_stock, ing.unit_cost
+         ORDER BY ing.name ASC`,
+      )
+      .all(batch.id) as Array<{
+      ingredient_id: number;
+      ingredient_name: string;
+      ingredient_unit: string;
+      stock_qty: number;
+      unit_cost: number;
+      required_qty: number;
+    }>;
+
+    let totalEstimatedCost = 0;
+    const computedItems: ShoppingListSnapshotItem[] = bomRows.map((row) => {
+      const requiredQty = roundQty(row.required_qty);
+      const stockQty = roundQty(row.stock_qty);
+      const toBuyQty = roundQty(Math.max(0, requiredQty - stockQty));
+      // Integer Rupiah rounded up so UMKM never under-budgets
+      const estimatedCost = toBuyQty > 0 ? Math.ceil(toBuyQty * row.unit_cost) : 0;
+      totalEstimatedCost += estimatedCost;
+
+      return {
+        ingredientId: row.ingredient_id,
+        ingredientName: row.ingredient_name,
+        unit: row.ingredient_unit,
+        unitCost: row.unit_cost,
+        requiredQty,
+        stockQty,
+        toBuyQty,
+        estimatedCost,
+      };
+    });
+
+    const slRes = db
+      .prepare(
+        `INSERT INTO shopping_lists (batch_id, generated_at, total_estimated_cost)
+         VALUES (?, ?, ?)`,
+      )
+      .run(batch.id, nowIso, totalEstimatedCost);
+
+    const shoppingListId = Number(slRes.lastInsertRowid);
+
+    const insertItemStmt = db.prepare(
+      `INSERT INTO shopping_list_items (
+         shopping_list_id, ingredient_id, required_qty, stock_qty, to_buy_qty, estimated_cost
+       ) VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+
+    for (const item of computedItems) {
+      insertItemStmt.run(
+        shoppingListId,
+        item.ingredientId,
+        item.requiredQty,
+        item.stockQty,
+        item.toBuyQty,
+        item.estimatedCost,
+      );
+    }
+
+    return {
+      id: shoppingListId,
+      batchId: batch.id,
+      generatedAt: nowIso,
+      totalEstimatedCost,
+      activeOrderCount: activeOrdersRow.cnt,
+      items: computedItems,
+    };
+  });
+
+  return tx.immediate();
+}
+
+export function verifyPickupCode(db: DB, adminUserId: number, rawCode: string) {
+  const code = rawCode.trim().toUpperCase();
+  if (!code || code.length !== 6) {
+    throw new DomainError('Kode pickup harus terdiri dari 6 karakter alfanumerik.', 400, 'INVALID_PICKUP_CODE');
+  }
+
+  const nowIso = new Date().toISOString();
+
+  const tx = db.transaction(() => {
+    const order = db
+      .prepare(
+        `SELECT o.id, o.code, o.buyer_id, o.status, o.pickup_code, o.total_amount, o.paid_amount,
+                u.name as buyer_name,
+                s.owner_id as store_owner_id
+         FROM orders o
+         JOIN users u ON u.id = o.buyer_id
+         JOIN batches b ON b.id = o.batch_id
+         JOIN stores s ON s.id = b.store_id
+         WHERE o.pickup_code = ?`,
+      )
+      .get(code) as
+      | {
+          id: number;
+          code: string;
+          buyer_id: number;
+          status: string;
+          pickup_code: string;
+          total_amount: number;
+          paid_amount: number;
+          buyer_name: string;
+          store_owner_id: number;
+        }
+      | undefined;
+
+    if (!order) {
+      throw new DomainError(`Kode pickup "${code}" tidak ditemukan.`, 404, 'PICKUP_NOT_FOUND');
+    }
+    if (order.store_owner_id !== adminUserId) {
+      throw new DomainError('Kode pickup ini bukan milik toko Anda.', 403, 'FORBIDDEN');
+    }
+    if (order.status === 'picked_up') {
+      throw new DomainError(`Pesanan ${order.code} sudah ditandai diambil sebelumnya.`, 409, 'ALREADY_PICKED_UP');
+    }
+    if (order.status === 'cancelled') {
+      throw new DomainError(`Pesanan ${order.code} sudah dibatalkan.`, 409, 'ORDER_CANCELLED');
+    }
+    if (order.status === 'pending_payment' || order.status === 'dp_paid') {
+      throw new DomainError(
+        `Pesanan ${order.code} belum lunas (sisa Rp ${(order.total_amount - order.paid_amount).toLocaleString('id-ID')}).`,
+        409,
+        'ORDER_NOT_PAID',
+      );
+    }
+
+    db.prepare(`UPDATE orders SET status = 'picked_up' WHERE id = ?`).run(order.id);
+
+    createNotification(
+      db,
+      order.buyer_id,
+      'order_picked_up',
+      `Pesanan ${order.code} telah diambil`,
+      'Terima kasih telah memesan! Selamat menikmati hidangan.',
+      `/orders/${order.id}`,
+      nowIso,
+    );
+
+    return {
+      orderId: order.id,
+      orderCode: order.code,
+      pickupCode: order.pickup_code,
+      buyerName: order.buyer_name,
+      status: 'picked_up' as const,
+    };
+  });
+
+  return tx.immediate();
+}
+
+/**
+ * Generates dynamic closing-soon (< 1 hour) notifications for buyers who placed orders
+ * on currently open batches approaching close_at. Idempotent per (user, batch).
+ */
+export function ensureClosingSoonNotifications(db: DB, userId: number, now: Date = new Date()) {
+  const nowIso = now.toISOString();
+  const oneHourLaterIso = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+
+  const closingBatches = db
+    .prepare(
+      `SELECT DISTINCT b.id, b.name, b.close_at
+       FROM orders o
+       JOIN batches b ON b.id = o.batch_id
+       WHERE o.buyer_id = ?
+         AND o.status != 'cancelled'
+         AND b.status = 'open'
+         AND b.close_at > ?
+         AND b.close_at <= ?`,
+    )
+    .all(userId, nowIso, oneHourLaterIso) as Array<{ id: number; name: string; close_at: string }>;
+
+  for (const b of closingBatches) {
+    const link = `/batches/${b.id}`;
+    const existing = db
+      .prepare(`SELECT id FROM notifications WHERE user_id = ? AND type = 'batch_closing_soon' AND link = ?`)
+      .get(userId, link);
+    if (!existing) {
+      createNotification(
+        db,
+        userId,
+        'batch_closing_soon',
+        'Batch PO segera tutup dalam < 1 jam!',
+        `${b.name} akan segera ditutup. Pastikan pesanan dan bukti transfer Anda sudah lengkap.`,
+        link,
+        nowIso,
+      );
+    }
+  }
+}

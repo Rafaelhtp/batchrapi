@@ -1,0 +1,151 @@
+import { z } from 'zod';
+
+export const registerSchema = z.object({
+  email: z.string().trim().email('Format email tidak valid'),
+  password: z.string().min(6, 'Password minimal 6 karakter').max(100),
+  name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(100),
+  phone: z.string().trim().min(8, 'Nomor WhatsApp minimal 8 digit').max(25),
+  role: z.enum(['buyer', 'admin']),
+  storeName: z.string().trim().min(2).max(100).optional(),
+  storeCity: z.string().trim().min(2).max(60).optional(),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email('Format email tidak valid'),
+  password: z.string().min(1, 'Password wajib diisi'),
+});
+
+export const storeUpdateSchema = z.object({
+  name: z.string().trim().min(2, 'Nama toko minimal 2 karakter').max(100),
+  city: z.string().trim().min(2, 'Kota minimal 2 karakter').max(60),
+  description: z.string().trim().max(500).default(''),
+  whatsapp: z.string().trim().min(8, 'Nomor WhatsApp minimal 8 digit').max(25),
+  logoUrl: z.string().trim().max(500).optional().default(''),
+  dpPercentage: z.number().int().min(10).max(90),
+  bankInfo: z.string().trim().min(5, 'Info rekening wajib diisi').max(200),
+});
+
+export const ingredientSchema = z.object({
+  name: z.string().trim().min(2, 'Nama bahan minimal 2 karakter').max(100),
+  unit: z.string().trim().min(1, 'Satuan wajib diisi').max(30),
+  currentStock: z.number().min(0, 'Stok tidak boleh negatif'),
+  unitCost: z.number().int().min(0, 'Harga satuan harus bilangan bulat >= 0'),
+});
+
+export const stockOpnameSchema = z.object({
+  adjustments: z
+    .array(
+      z.object({
+        ingredientId: z.number().int().positive(),
+        currentStock: z.number().min(0),
+      }),
+    )
+    .min(1, 'Minimal 1 bahan untuk diperbarui'),
+});
+
+export const productSchema = z.object({
+  name: z.string().trim().min(2, 'Nama produk minimal 2 karakter').max(120),
+  description: z.string().trim().max(600).default(''),
+  unit: z.string().trim().min(1, 'Satuan produk wajib diisi').max(40),
+  price: z.number().int().min(100, 'Harga minimal Rp 100'),
+  imageUrl: z.string().trim().max(500).optional().default(''),
+  isActive: z.boolean().optional().default(true),
+  recipe: z
+    .object({
+      yieldQty: z.number().positive('Hasil resep (yield) harus > 0'),
+      yieldUnit: z.string().trim().min(1, 'Satuan hasil resep wajib diisi').max(40),
+      notes: z.string().trim().max(400).optional().default(''),
+      ingredients: z.array(
+        z.object({
+          ingredientId: z.number().int().positive(),
+          qty: z.number().positive('Jumlah bahan harus > 0'),
+          unit: z.string().trim().min(1).max(30),
+        }),
+      ),
+    })
+    .optional(),
+});
+
+export const createBatchSchema = z.object({
+  name: z.string().trim().min(3, 'Nama batch minimal 3 karakter').max(140),
+  openAt: z.string().datetime({ offset: true }),
+  closeAt: z.string().datetime({ offset: true }),
+  pickupStart: z.string().datetime({ offset: true }),
+  pickupEnd: z.string().datetime({ offset: true }),
+  maxQuota: z.number().int().positive('Kuota maksimal harus > 0'),
+  dpPercentage: z.number().int().min(10).max(90).default(50),
+  notes: z.string().trim().max(600).optional().default(''),
+  products: z
+    .array(
+      z.object({
+        productId: z.number().int().positive(),
+        priceOverride: z.number().int().min(0).nullable().optional(),
+        quota: z.number().int().positive('Kuota produk harus > 0'),
+      }),
+    )
+    .min(1, 'Pilih minimal 1 produk untuk batch'),
+  pickupSlots: z
+    .array(
+      z.object({
+        startTime: z.string().datetime({ offset: true }),
+        endTime: z.string().datetime({ offset: true }),
+        capacity: z.number().int().positive('Kapasitas slot harus > 0'),
+      }),
+    )
+    .min(1, 'Tambahkan minimal 1 slot pengambilan'),
+});
+
+export const updateBatchStatusSchema = z.object({
+  status: z.enum(['open', 'closed', 'production', 'done']),
+});
+
+export const updateBatchSchema = z.object({
+  name: z.string().trim().min(3).max(140),
+  closeAt: z.string().datetime({ offset: true }),
+  pickupStart: z.string().datetime({ offset: true }),
+  pickupEnd: z.string().datetime({ offset: true }),
+  maxQuota: z.number().int().positive(),
+  dpPercentage: z.number().int().min(10).max(90),
+  notes: z.string().trim().max(600).default(''),
+});
+
+export const checkoutSchema = z.object({
+  batchId: z.number().int().positive(),
+  pickupSlotId: z.number().int().positive(),
+  paymentMode: z.enum(['dp', 'full']),
+  items: z
+    .array(
+      z.object({
+        batchProductId: z.number().int().positive(),
+        qty: z.number().int().positive(),
+      }),
+    )
+    .min(1, 'Minimal 1 produk dipesan'),
+  buyerNote: z.string().trim().max(400).optional().default(''),
+  proofUrl: z.string().trim().max(500).optional(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+});
+
+export const submitPaymentSchema = z.object({
+  type: z.enum(['dp', 'settlement']),
+  amount: z.number().int().positive().optional(),
+  proofUrl: z.string().trim().min(1, 'Bukti transfer wajib diunggah').max(500),
+  note: z.string().trim().max(300).optional().default(''),
+});
+
+export const verifyPaymentSchema = z.object({
+  decision: z.enum(['verified', 'rejected']),
+  note: z.string().trim().max(300).optional().default(''),
+});
+
+export const updateOrderStatusSchema = z.object({
+  status: z.enum(['ready', 'picked_up', 'cancelled']),
+});
+
+export const verifyPickupSchema = z.object({
+  pickupCode: z.string().trim().length(6, 'Kode pickup harus 6 karakter'),
+});
+
+export const uploadImageSchema = z.object({
+  dataUrl: z.string().min(20).max(6_500_000),
+});

@@ -1,0 +1,6 @@
+{
+  "name": "BatchRapi",
+  "description": "Sistem Operasional Pre-Order (Open PO) Anti-Boncos dengan Kalkulasi Bahan Baku Otomatis untuk UMKM Kuliner Rumahan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

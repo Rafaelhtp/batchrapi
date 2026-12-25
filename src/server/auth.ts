@@ -1,0 +1,179 @@
+import crypto from 'crypto';
+import type { Request, Response, NextFunction } from 'express';
+import type { DB } from '../db/connection.ts';
+
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSessionSecret(): string {
+  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
+    ? process.env.SESSION_SECRET
+    : EPHEMERAL_FALLBACK_SECRET;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const storedBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(derived, storedBuf);
+}
+
+export interface SessionPayload {
+  userId: number;
+  email: string;
+  role: 'buyer' | 'admin';
+  exp: number;
+}
+
+export function signSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+  const fullPayload: SessionPayload = {
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySessionToken(token: string): SessionPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (!parsed.userId || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  name: string;
+  role: 'buyer' | 'admin';
+  phone: string;
+  storeId: number | null;
+  storeSlug: string | null;
+  storeName: string | null;
+}
+
+export interface AuthedRequest extends Request {
+  authUser?: AuthUser;
+}
+
+export function loadUserById(db: DB, userId: number): AuthUser | null {
+  const row = db
+    .prepare(
+      `SELECT u.id, u.email, u.name, u.role, u.phone,
+              s.id as store_id, s.slug as store_slug, s.name as store_name
+       FROM users u
+       LEFT JOIN stores s ON s.owner_id = u.id
+       WHERE u.id = ?
+       LIMIT 1`,
+    )
+    .get(userId) as
+    | {
+        id: number;
+        email: string;
+        name: string;
+        role: 'buyer' | 'admin';
+        phone: string;
+        store_id: number | null;
+        store_slug: string | null;
+        store_name: string | null;
+      }
+    | undefined;
+
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    role: row.role,
+    phone: row.phone,
+    storeId: row.store_id ?? null,
+    storeSlug: row.store_slug ?? null,
+    storeName: row.store_name ?? null,
+  };
+}
+
+export function extractBearerToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const token = header.slice('Bearer '.length).trim();
+  return token || null;
+}
+
+export function createAuthMiddleware(db: DB) {
+  const optionalAuth = (req: AuthedRequest, _res: Response, next: NextFunction) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      const payload = verifySessionToken(token);
+      if (payload) {
+        const user = loadUserById(db, payload.userId);
+        if (user) {
+          req.authUser = user;
+        }
+      }
+    }
+    next();
+  };
+
+  const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
+      return;
+    }
+    const payload = verifySessionToken(token);
+    if (!payload) {
+      res.status(401).json({ error: 'Sesi tidak valid atau telah kedaluwarsa.' });
+      return;
+    }
+    const user = loadUserById(db, payload.userId);
+    if (!user) {
+      res.status(401).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+    req.authUser = user;
+    next();
+  };
+
+  const requireAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
+    requireAuth(req, res, () => {
+      if (!req.authUser || req.authUser.role !== 'admin') {
+        res.status(403).json({ error: 'Akses ditolak. Khusus akun Admin UMKM.' });
+        return;
+      }
+      next();
+    });
+  };
+
+  return { optionalAuth, requireAuth, requireAdmin };
+}

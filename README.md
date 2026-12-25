@@ -1,0 +1,121 @@
+# BatchRapi — Sistem Operasional Open PO Anti-Boncos untuk UMKM Kuliner
+
+**BatchRapi** adalah aplikasi web *full-stack* untuk UMKM kuliner rumahan (kue basah, dimsum, frozen food, hampers, katering) yang mengelola siklus lengkap **Open PO**:
+
+`Batch Open PO` → `Quota & Slot Locking Atomik` → `Split-Payment (DP → Pelunasan)` → `Kalkulasi Daftar Belanja Bahan Baku (BoM)` → `Checklist & Validasi Kode Pickup`.
+
+---
+
+## Ringkasan Arsitektur & Keputusan Teknis
+
+- **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + komponen UI bergaya shadcn/ui (`Plus Jakarta Sans` & `JetBrains Mono` dengan `tabular-nums`, mobile-first hingga `375px`).
+- **Backend**: Express + TypeScript (`server.ts`) dengan validasi **Zod** di seluruh *boundary* API & formulir, autentikasi email/password (`scrypt` + token sesi HMAC-SHA256 di memori), dan RBAC ketat (`buyer` vs `admin`).
+- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih atas permintaan pengguna (*skip Cloud SQL*) agar 100% gratis tanpa biaya cloud tambahan, mendukung **14 tabel relasional penuh** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* slot pickup.
+- **Health Check**: `GET /api/health` mengembalikan status koneksi DB, engine, jumlah entitas, dan versi aplikasi.
+
+---
+
+## Skema Database Relasional
+
+1. `users` — akun pembeli & admin UMKM
+2. `stores` — profil dapur UMKM, kota, WhatsApp, rekening, persentase DP default
+3. `products` — katalog menu per toko
+4. `ingredients` — daftar bahan baku, satuan, stok terkini, dan harga satuan (integer Rupiah)
+5. `recipes` — resep dasar 1-to-1 dengan produk (`yield_qty`, `yield_unit`)
+6. `recipe_ingredients` — komposisi bahan baku per resep (BoM)
+7. `batches` — siklus Open PO (`open`, `closed`, `production`, `done`), kuota maksimal & terpesan
+8. `batch_products` — alokasi kuota & harga khusus per produk di dalam batch
+9. `pickup_slots` — jendela jam pengambilan & kapasitas per slot
+10. `orders` — pesanan dengan `code` unik, `pickup_code` 6 karakter unik, `idempotency_key`, dan nominal Rupiah bulat
+11. `order_items` — rincian produk per pesanan
+12. `payments` — buku besar DP & pelunasan (`pending`, `verified`, `rejected`) dengan bukti transfer
+13. `shopping_lists` — snapshot daftar belanja BoM yang auditable
+14. `shopping_list_items` — rincian kebutuhan produksi, stok snapshot, wajib beli, dan estimasi biaya
+15. `notifications` — notifikasi in-app (order baru, verifikasi pembayaran, pengingat batch tutup < 1 jam)
+
+---
+
+## Diagram Alur Checkout Atomik & Kalkulasi BoM
+
+### Alur Checkout Atomik (Anti Over-Order)
+```
+[Buyer Submit Checkout + idempotencyKey]
+          │
+          ▼
+  BEGIN IMMEDIATE TX (Exclusive Write Lock)
+          │
+          ├─► Cek idempotencyKey ──► Ada? Kembalikan order lama (anti double-submit)
+          ├─► Cek batch.status == 'open' & open_at <= now <= close_at
+          ├─► Cek kuota per batch_product & total max_quota batch
+          ├─► Cek pickup_slots.booked_count < capacity
+          ├─► Hitung total & DP (BigInt Rupiah bulat, tanpa float)
+          ├─► INSERT orders + order_items (+ opsional payment proof)
+          ├─► UPDATE booked_qty, booked_quota, booked_count
+          ├─► Jika kuota tersisa == 0 ──► AUTO-SET batch.status = 'closed'
+          └─► COMMIT + Notifikasi Admin UMKM
+```
+
+### Alur BoM Engine (Daftar Belanja Otomatis)
+```
+[Admin klik "Generate Daftar Belanja" pada Batch berstatus CLOSED]
+          │
+          ▼
+  Ambil semua order aktif (status >= 'dp_paid': dp_paid, paid, ready, picked_up)
+  (Abaikan pending_payment & cancelled)
+          │
+          ▼
+  Explode: SUM( (order_item.qty / recipe.yield_qty) * recipe_ingredient.qty )
+  Agregasi per ingredient_id
+          │
+          ▼
+  to_buy_qty     = MAX(0, required_qty - ingredients.current_stock)
+  estimated_cost = CEIL(to_buy_qty * ingredients.unit_cost)
+          │
+          ▼
+  Simpan snapshot ke shopping_lists & shopping_list_items (Export CSV / Cetak)
+```
+
+---
+
+## Setup Lokal & Perintah Penting
+
+```bash
+# 1. Install dependensi
+npm install
+
+# 2. (Opsional) Salin environment variables
+cp .env.example .env
+
+# 3. Jalankan seed data demo (gunakan -- --reset untuk mengulang dari awal)
+npm run db:seed
+# npm run db:seed -- --reset
+
+# 4. Jalankan server development (port 3000)
+npm run dev
+
+# 5. Jalankan seluruh unit test (Vitest — 10 test kritis)
+npm test
+
+# 6. Verifikasi TypeScript & production build
+npm run lint
+npm run build
+```
+
+---
+
+## Kredensial Akun Demo
+
+Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login cepat 1-klik di halaman `/login`):
+
+| Peran | Nama / Toko | Email | Kata Sandi |
+| :--- | :--- | :--- | :--- |
+| **Admin UMKM (Bandung)** | Dapur Bu Sari | `sari@batchrapi.id` | `demo1234` |
+| **Admin UMKM (Jakarta)** | Dimsum Mbak Rina | `rina@batchrapi.id` | `demo1234` |
+| **Pembeli 1** | Andi Pratama | `andi@pembeli.id` | `demo1234` |
+| **Pembeli 2** | Nadia Kusuma | `nadia@pembeli.id` | `demo1234` |
+
+### Tips Uji Cepat
+- **Cek BoM Daftar Belanja**: Masuk sebagai `sari@batchrapi.id` → **Batch Open PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
+- **Cek Verifikasi Pembayaran**: Masuk sebagai `sari@batchrapi.id` → **Verifikasi Bayar** (ada bukti DP `PO-20261224-A101` menunggu persetujuan).
+- **Cek Validasi Kode Pickup**: Masuk sebagai `sari@batchrapi.id` → **Jadwal Ambil** → masukkan kode **`X6D3Q8`** untuk validasi pickup order siap ambil.
+- **Cek Pelunasan Pembeli**: Masuk sebagai `andi@pembeli.id` → **Pesanan Saya** → buka `PO-20261224-B202` (status *DP Terverifikasi*) untuk unggah bukti pelunasan.

@@ -1,0 +1,494 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { apiFetch, ApiError } from '../../lib/api';
+import type { AdminProductRecord, BatchListItem } from '../../lib/types';
+import {
+  BATCH_STATUS_META,
+  formatDateTimeWIB,
+  formatRupiah,
+  fromLocalWIBToIso,
+  toLocalDateTimeInputValue,
+} from '../../lib/utils';
+import { useAuth } from '../../context/AuthContext';
+import { AdminLayout } from '../../components/domain/AdminLayout';
+import { QuotaBar } from '../../components/domain/QuotaBar';
+import {
+  Button,
+  Dialog,
+  EmptyState,
+  Input,
+  Label,
+  Skeleton,
+  Textarea,
+} from '../../components/ui/primitives';
+
+interface BatchProductDraft {
+  productId: number;
+  quota: number;
+  priceOverride: string;
+}
+
+interface PickupSlotDraft {
+  startTime: string;
+  endTime: string;
+  capacity: number;
+}
+
+export function AdminBatchesPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [batches, setBatches] = useState<BatchListItem[]>([]);
+  const [products, setProducts] = useState<AdminProductRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Create Batch form state
+  const now = Date.now();
+  const [name, setName] = useState('');
+  const [openAt, setOpenAt] = useState(() => toLocalDateTimeInputValue(new Date(now).toISOString()));
+  const [closeAt, setCloseAt] = useState(() =>
+    toLocalDateTimeInputValue(new Date(now + 48 * 3600 * 1000).toISOString()),
+  );
+  const [pickupStart, setPickupStart] = useState(() =>
+    toLocalDateTimeInputValue(new Date(now + 64 * 3600 * 1000).toISOString()),
+  );
+  const [pickupEnd, setPickupEnd] = useState(() =>
+    toLocalDateTimeInputValue(new Date(now + 72 * 3600 * 1000).toISOString()),
+  );
+  const [maxQuota, setMaxQuota] = useState(40);
+  const [dpPercentage, setDpPercentage] = useState(50);
+  const [notes, setNotes] = useState('');
+  const [selectedProducts, setSelectedProducts] = useState<BatchProductDraft[]>([]);
+  const [slots, setSlots] = useState<PickupSlotDraft[]>(() => [
+    {
+      startTime: toLocalDateTimeInputValue(new Date(now + 64 * 3600 * 1000).toISOString()),
+      endTime: toLocalDateTimeInputValue(new Date(now + 66 * 3600 * 1000).toISOString()),
+      capacity: 10,
+    },
+    {
+      startTime: toLocalDateTimeInputValue(new Date(now + 66 * 3600 * 1000).toISOString()),
+      endTime: toLocalDateTimeInputValue(new Date(now + 68 * 3600 * 1000).toISOString()),
+      capacity: 10,
+    },
+  ]);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [bRes, pRes] = await Promise.all([
+        apiFetch<{ batches: BatchListItem[] }>('/api/admin/batches'),
+        apiFetch<{ products: AdminProductRecord[] }>('/api/admin/products'),
+      ]);
+      setBatches(bRes.batches);
+      setProducts(pRes.products.filter((p) => p.is_active));
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat daftar batch.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.role === 'admin') {
+      void loadData();
+    }
+  }, [user, loadData]);
+
+  const openCreateModal = () => {
+    setName('');
+    setNotes('');
+    setMaxQuota(40);
+    setDpPercentage(50);
+    setSelectedProducts(
+      products.slice(0, 2).map((p) => ({ productId: p.id, quota: 20, priceOverride: '' })),
+    );
+    setCreateOpen(true);
+  };
+
+  const toggleProduct = (productId: number) => {
+    setSelectedProducts((prev) => {
+      if (prev.some((p) => p.productId === productId)) {
+        return prev.filter((p) => p.productId !== productId);
+      }
+      return [...prev, { productId, quota: 15, priceOverride: '' }];
+    });
+  };
+
+  const handleCreateBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedProducts.length === 0) {
+      toast.error('Pilih minimal 1 produk untuk batch ini.');
+      return;
+    }
+    if (slots.length === 0) {
+      toast.error('Tambahkan minimal 1 slot pengambilan.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await apiFetch<{ id: number }>('/api/admin/batches', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          openAt: fromLocalWIBToIso(openAt),
+          closeAt: fromLocalWIBToIso(closeAt),
+          pickupStart: fromLocalWIBToIso(pickupStart),
+          pickupEnd: fromLocalWIBToIso(pickupEnd),
+          maxQuota: Number(maxQuota),
+          dpPercentage: Number(dpPercentage),
+          notes,
+          products: selectedProducts.map((p) => ({
+            productId: p.productId,
+            quota: Number(p.quota),
+            priceOverride: p.priceOverride.trim() ? Number(p.priceOverride) : null,
+          })),
+          pickupSlots: slots.map((s) => ({
+            startTime: fromLocalWIBToIso(s.startTime),
+            endTime: fromLocalWIBToIso(s.endTime),
+            capacity: Number(s.capacity),
+          })),
+        }),
+      });
+      toast.success('Batch Open PO baru berhasil dibuat!');
+      setCreateOpen(false);
+      await loadData();
+      navigate(`/admin/batches/${res.id}`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal membuat batch.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AdminLayout
+      title="Batch Open PO"
+      subtitle="Atur periode buka/tutup PO, kuota produk, dan slot jam pengambilan."
+      action={
+        <Button size="sm" onClick={openCreateModal}>
+          <Plus className="w-4 h-4" />
+          Buat Batch Baru
+        </Button>
+      }
+    >
+      {loading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-32 w-full" />
+        </div>
+      ) : batches.length === 0 ? (
+        <EmptyState
+          title="Belum ada batch Open PO"
+          description="Buat batch Pre-Order pertama Anda untuk mulai menerima pesanan dengan kuota terkunci."
+          action={
+            <Button onClick={openCreateModal}>
+              <Plus className="w-4 h-4" />
+              Buat Batch Pertama
+            </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {batches.map((b) => {
+            const meta = BATCH_STATUS_META[b.status];
+            return (
+              <div
+                key={b.id}
+                className="bg-white border border-stone-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+              >
+                <div className="flex-1 min-w-0 space-y-2.5">
+                  <div className="flex items-center flex-wrap gap-2 text-xs text-stone-500">
+                    <span className={`font-bold ${meta.textClass}`}>{meta.label}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{b.order_count ?? 0} pesanan</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums text-stone-800 font-semibold">
+                      Masuk {formatRupiah(b.revenue ?? 0)}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>Tutup: {formatDateTimeWIB(b.close_at)}</span>
+                  </div>
+                  <h2 className="text-lg font-bold text-stone-950">{b.name}</h2>
+                  <div className="max-w-md">
+                    <QuotaBar booked={b.booked_quota} max={b.max_quota} compact />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {(b.shopping_list_count ?? 0) > 0 && (
+                    <Link
+                      to={`/admin/batches/${b.id}/shopping-list`}
+                      className="inline-flex items-center h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+                    >
+                      Daftar Belanja
+                    </Link>
+                  )}
+                  <Link
+                    to={`/admin/batches/${b.id}`}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold hover:bg-[#0284C7]"
+                  >
+                    Kelola Batch
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Create Batch Dialog */}
+      <Dialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Buat Batch Open PO Baru"
+        description="Semua waktu diinput dalam zona waktu WIB (Asia/Jakarta)."
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleCreateBatch} className="space-y-5">
+          <div>
+            <Label htmlFor="b-name">Nama Batch PO</Label>
+            <Input
+              id="b-name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Contoh: Open PO Akhir Pekan #15 — Kue Lapis & Bolu"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="b-open">Mulai Buka PO (WIB)</Label>
+              <Input
+                id="b-open"
+                type="datetime-local"
+                required
+                value={openAt}
+                onChange={(e) => setOpenAt(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="b-close">Tutup PO (WIB)</Label>
+              <Input
+                id="b-close"
+                type="datetime-local"
+                required
+                value={closeAt}
+                onChange={(e) => setCloseAt(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="b-pstart">Mulai Pickup (WIB)</Label>
+              <Input
+                id="b-pstart"
+                type="datetime-local"
+                required
+                value={pickupStart}
+                onChange={(e) => setPickupStart(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="b-pend">Selesai Pickup (WIB)</Label>
+              <Input
+                id="b-pend"
+                type="datetime-local"
+                required
+                value={pickupEnd}
+                onChange={(e) => setPickupEnd(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="b-quota">Kuota Maksimal Batch (total item)</Label>
+              <Input
+                id="b-quota"
+                type="number"
+                min={1}
+                required
+                value={maxQuota}
+                onChange={(e) => setMaxQuota(Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <Label htmlFor="b-dp">Minimal DP (%)</Label>
+              <Input
+                id="b-dp"
+                type="number"
+                min={10}
+                max={90}
+                required
+                value={dpPercentage}
+                onChange={(e) => setDpPercentage(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          {/* Products in Batch */}
+          <div className="space-y-2 border-t border-stone-200 pt-4">
+            <div className="text-xs font-bold text-stone-900">Pilih Produk &amp; Kuota per Produk</div>
+            {products.length === 0 ? (
+              <p className="text-xs text-amber-700">
+                Belum ada produk aktif. Tambahkan produk terlebih dahulu di menu Produk &amp; Resep.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {products.map((p) => {
+                  const sel = selectedProducts.find((s) => s.productId === p.id);
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-3 rounded-lg border border-stone-200 flex flex-col sm:flex-row sm:items-center gap-3"
+                    >
+                      <label className="flex items-center gap-2.5 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(sel)}
+                          onChange={() => toggleProduct(p.id)}
+                          className="w-4 h-4 accent-[#0EA5E9]"
+                        />
+                        <span className="text-sm font-semibold text-stone-900">
+                          {p.name}{' '}
+                          <span className="font-mono text-xs text-stone-500">
+                            ({formatRupiah(p.price)}/{p.unit})
+                          </span>
+                        </span>
+                      </label>
+                      {sel && (
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="number"
+                            min={1}
+                            aria-label={`Kuota ${p.name}`}
+                            value={sel.quota}
+                            onChange={(e) =>
+                              setSelectedProducts((prev) =>
+                                prev.map((x) =>
+                                  x.productId === p.id ? { ...x, quota: Number(e.target.value) } : x,
+                                ),
+                              )
+                            }
+                            className="w-24 h-8 text-xs font-mono"
+                            placeholder="Kuota"
+                          />
+                          <Input
+                            type="number"
+                            min={0}
+                            aria-label={`Harga khusus ${p.name}`}
+                            value={sel.priceOverride}
+                            onChange={(e) =>
+                              setSelectedProducts((prev) =>
+                                prev.map((x) =>
+                                  x.productId === p.id ? { ...x, priceOverride: e.target.value } : x,
+                                ),
+                              )
+                            }
+                            className="w-32 h-8 text-xs font-mono"
+                            placeholder="Harga khusus"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Pickup Slots Builder */}
+          <div className="space-y-2 border-t border-stone-200 pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-stone-900">Slot Jadwal Pengambilan</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setSlots((prev) => [
+                    ...prev,
+                    { startTime: pickupStart, endTime: pickupEnd, capacity: 10 },
+                  ])
+                }
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah Slot
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {slots.map((slot, idx) => (
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <Input
+                    type="datetime-local"
+                    value={slot.startTime}
+                    onChange={(e) =>
+                      setSlots((prev) =>
+                        prev.map((s, i) => (i === idx ? { ...s, startTime: e.target.value } : s)),
+                      )
+                    }
+                    className="sm:col-span-5 h-9 text-xs"
+                  />
+                  <Input
+                    type="datetime-local"
+                    value={slot.endTime}
+                    onChange={(e) =>
+                      setSlots((prev) =>
+                        prev.map((s, i) => (i === idx ? { ...s, endTime: e.target.value } : s)),
+                      )
+                    }
+                    className="sm:col-span-4 h-9 text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min={1}
+                    value={slot.capacity}
+                    onChange={(e) =>
+                      setSlots((prev) =>
+                        prev.map((s, i) =>
+                          i === idx ? { ...s, capacity: Number(e.target.value) } : s,
+                        ),
+                      )
+                    }
+                    className="sm:col-span-2 h-9 text-xs font-mono"
+                    placeholder="Kap."
+                  />
+                  <button
+                    type="button"
+                    aria-label="Hapus slot"
+                    onClick={() => setSlots((prev) => prev.filter((_, i) => i !== idx))}
+                    className="sm:col-span-1 h-9 flex items-center justify-center text-stone-400 hover:text-red-600"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="b-notes">Catatan Batch (Opsional)</Label>
+            <Textarea
+              id="b-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Info lokasi ambil, aturan DP, dll."
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+              Batal
+            </Button>
+            <Button type="submit" disabled={saving || products.length === 0}>
+              {saving ? 'Menyimpan...' : 'Publikasikan Batch PO'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </AdminLayout>
+  );
+}
