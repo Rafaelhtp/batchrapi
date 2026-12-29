@@ -10,15 +10,34 @@ export const SEED_IMAGES = {
   risolesFrozen: '/src/assets/images/product_risoles_frozen_1798212770810.jpg',
 } as const;
 
-export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
+const HOUR_MS = 3600 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const DEMO_OWNERS = ['sari@takar.test', 'rina@takar.test'] as const;
+const DEMO_BATCHES = {
+  sariOpen: 'Open PO Akhir Pekan #14 — Lapis Legit & Bolu Pandan',
+  sariClosed: 'Open PO Spesial Keluarga #13',
+  rinaOpen: 'PO Dimsum & Risoles Frozen Mingguan #08',
+} as const;
+
+const DEMO_ORDER_PREFIX = 'PO-20261224-';
+
+/** Pukul 21.00 WIB (14.00 UTC) terakhir yang sudah lewat. Titik acuan bulat ini membuat jam di data contoh ikut bulat. */
+function lastNinePmWib(now: Date): number {
+  const offset = 14 * HOUR_MS;
+  return Math.floor((now.getTime() - offset) / DAY_MS) * DAY_MS + offset;
+}
+
+export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date } = {}) {
   const existingUsers = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
   if (existingUsers.cnt > 0 && !options.forceReset) {
     return { skipped: true };
   }
 
-  const now = new Date();
-  const isoOffsetHours = (hours: number) => new Date(now.getTime() + hours * 3600 * 1000).toISOString();
-  const nowIso = now.toISOString();
+  const baseMs = lastNinePmWib(options.now ?? new Date());
+  const isoOffsetHours = (hours: number) => new Date(baseMs + hours * HOUR_MS).toISOString();
+  // Juga menjadi created_at toko contoh, yang dibaca refreshDemoDates.
+  const nowIso = isoOffsetHours(0);
 
   const tx = db.transaction(() => {
     if (options.forceReset) {
@@ -160,7 +179,7 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
       insertProd.run(
         storeSariId,
         'Kue Lapis Legit Spesial',
-        'Lapis legit legit beraroma rempah spekuk & mentega Wijsman, dipotong rapi per slice tebal (1 loyang = 8 slice).',
+        'Lapis legit beraroma rempah spekuk & mentega Wijsman, dipotong rapi per slice tebal (1 loyang = 8 slice).',
         'slice',
         25000,
         SEED_IMAGES.kueLapis,
@@ -266,7 +285,7 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
     const batchOpenSariId = Number(
       insertBatch.run(
         storeSariId,
-        'Open PO Akhir Pekan #14 — Lapis Legit & Bolu Pandan',
+        DEMO_BATCHES.sariOpen,
         isoOffsetHours(-12),
         isoOffsetHours(48),
         isoOffsetHours(64),
@@ -284,11 +303,11 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
     const batchClosedSariId = Number(
       insertBatch.run(
         storeSariId,
-        'Open PO Spesial Keluarga #13',
+        DEMO_BATCHES.sariClosed,
         isoOffsetHours(-96),
         isoOffsetHours(-6),
-        isoOffsetHours(4),
-        isoOffsetHours(12),
+        isoOffsetHours(13),
+        isoOffsetHours(21),
         40,
         38,
         50,
@@ -302,11 +321,11 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
     const batchOpenRinaId = Number(
       insertBatch.run(
         storeRinaId,
-        'PO Dimsum & Risoles Frozen Mingguan #08',
+        DEMO_BATCHES.rinaOpen,
         isoOffsetHours(-6),
-        isoOffsetHours(36),
-        isoOffsetHours(52),
-        isoOffsetHours(60),
+        isoOffsetHours(42),
+        isoOffsetHours(61),
+        isoOffsetHours(69),
         40,
         26,
         50,
@@ -333,8 +352,9 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
     const bpOpenBolu = Number(insertBp.run(batchOpenSariId, prodBoluPandan, null, 18, 14).lastInsertRowid); // sisa 4
 
     // Batch 2 (closed)
-    const bpClosedLapis = Number(insertBp.run(batchClosedSariId, prodKueLapis, null, 32, 32).lastInsertRowid);
+    // Bolu dimasukkan lebih dulu karena foto produk pertama menjadi sampul PO, supaya tidak kembar dengan Batch 1.
     const bpClosedBolu = Number(insertBp.run(batchClosedSariId, prodBoluPandan, null, 8, 6).lastInsertRowid);
+    const bpClosedLapis = Number(insertBp.run(batchClosedSariId, prodKueLapis, null, 32, 32).lastInsertRowid);
 
     // Batch 3 (open, Dimsum Mbak Rina)
     insertBp.run(batchOpenRinaId, prodDimsum, null, 25, 17); // sisa 8
@@ -355,19 +375,19 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
 
     // Slots for Batch 2 (closed) — 3 pickup slots
     const slotClosed1 = Number(
-      insertSlot.run(batchClosedSariId, isoOffsetHours(4), isoOffsetHours(6), 4, 2).lastInsertRowid,
+      insertSlot.run(batchClosedSariId, isoOffsetHours(13), isoOffsetHours(15), 4, 2).lastInsertRowid,
     );
     const slotClosed2 = Number(
-      insertSlot.run(batchClosedSariId, isoOffsetHours(6), isoOffsetHours(8), 4, 2).lastInsertRowid,
+      insertSlot.run(batchClosedSariId, isoOffsetHours(15), isoOffsetHours(17), 4, 2).lastInsertRowid,
     );
     const slotClosed3 = Number(
-      insertSlot.run(batchClosedSariId, isoOffsetHours(8), isoOffsetHours(10), 4, 1).lastInsertRowid,
+      insertSlot.run(batchClosedSariId, isoOffsetHours(17), isoOffsetHours(19), 4, 1).lastInsertRowid,
     );
 
     // Slots for Batch 3 (open Rina)
-    insertSlot.run(batchOpenRinaId, isoOffsetHours(52), isoOffsetHours(54), 10, 4);
-    insertSlot.run(batchOpenRinaId, isoOffsetHours(54), isoOffsetHours(56), 10, 6);
-    insertSlot.run(batchOpenRinaId, isoOffsetHours(56), isoOffsetHours(58), 10, 2);
+    insertSlot.run(batchOpenRinaId, isoOffsetHours(61), isoOffsetHours(63), 10, 4);
+    insertSlot.run(batchOpenRinaId, isoOffsetHours(63), isoOffsetHours(65), 10, 6);
+    insertSlot.run(batchOpenRinaId, isoOffsetHours(65), isoOffsetHours(67), 10, 2);
 
     // 9. Demo Orders on Batch 2 (5 orders in 5 distinct statuses: pending_payment, dp_paid, paid, ready, picked_up)
     const insertOrder = db.prepare(
@@ -624,10 +644,53 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
 
   // 11. Generate 1 audited Shopping List snapshot for the closed batch
   if (result && 'batchClosedSariId' in result) {
-    generateShoppingList(db, result.sariId, result.batchClosedSariId);
+    generateShoppingList(db, result.sariId, result.batchClosedSariId, options.now);
   }
 
   return { skipped: false };
+}
+
+/**
+ * Memajukan tanggal data contoh sebanyak hari penuh yang sudah lewat, supaya PO contoh selalu masih buka
+ * saat juri membukanya. Hanya menyentuh PO dan pesanan bawaan milik toko contoh. Mengembalikan jumlah hari yang digeser.
+ */
+export function refreshDemoDates(db: DB, now: Date = new Date()): number {
+  const owners = DEMO_OWNERS.map(() => '?').join(', ');
+  const { anchor } = db
+    .prepare(
+      `SELECT MIN(s.created_at) as anchor FROM stores s JOIN users u ON u.id = s.owner_id WHERE u.email IN (${owners})`,
+    )
+    .get(...DEMO_OWNERS) as { anchor: string | null };
+  if (!anchor) return 0;
+  const days = Math.floor((now.getTime() - Date.parse(anchor)) / DAY_MS);
+  if (days < 1) return 0;
+
+  const batchNames = Object.values(DEMO_BATCHES);
+  const demoStores = `SELECT s.id FROM stores s JOIN users u ON u.id = s.owner_id WHERE u.email IN (${owners})`;
+  const demoBatches = `SELECT id FROM batches WHERE store_id IN (${demoStores}) AND name IN (${batchNames.map(() => '?').join(', ')})`;
+  const demoOrders = `SELECT id FROM orders WHERE idempotency_key LIKE 'seed-ord-%'`;
+  const batchArgs = [...DEMO_OWNERS, ...batchNames];
+
+  const moved = (column: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${column}, '+${days} days')`;
+  const move = (table: string, columns: string[], where: string, args: string[]) =>
+    db.prepare(`UPDATE ${table} SET ${columns.map((c) => `${c} = ${moved(c)}`).join(', ')} WHERE ${where}`).run(...args);
+  // Riwayat tidak boleh melewati waktu sekarang, misalnya bukti yang baru saja diperiksa.
+  const moveHistory = (table: string, columns: string[], where: string, args: string[]) =>
+    db
+      .prepare(`UPDATE ${table} SET ${columns.map((c) => `${c} = MIN(${moved(c)}, ?)`).join(', ')} WHERE ${where}`)
+      .run(...columns.map(() => now.toISOString()), ...args);
+
+  const tx = db.transaction(() => {
+    move('pickup_slots', ['start_time', 'end_time'], `batch_id IN (${demoBatches})`, batchArgs);
+    move('batches', ['open_at', 'close_at', 'pickup_start', 'pickup_end', 'created_at'], `id IN (${demoBatches})`, batchArgs);
+    moveHistory('orders', ['created_at'], `id IN (${demoOrders})`, []);
+    moveHistory('payments', ['created_at', 'verified_at'], `order_id IN (${demoOrders})`, []);
+    moveHistory('shopping_lists', ['generated_at'], `batch_id IN (${demoBatches})`, batchArgs);
+    moveHistory('notifications', ['created_at'], `title LIKE '%${DEMO_ORDER_PREFIX}%'`, []);
+    move('stores', ['created_at'], `id IN (${demoStores})`, [...DEMO_OWNERS]);
+  });
+  tx.immediate();
+  return days;
 }
 
 // Run when invoked directly via `npm run db:seed`

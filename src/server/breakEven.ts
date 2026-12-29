@@ -45,6 +45,13 @@ export function getBatchBreakEven(db: DB, batchId: number): BatchBreakEven {
     pending_qty: number;
   }>;
 
+  const { received } = db
+    .prepare(
+      `SELECT COALESCE(SUM(paid_amount), 0) as received FROM orders
+       WHERE batch_id = ? AND status IN ('dp_paid', 'paid', 'ready', 'picked_up')`,
+    )
+    .get(batchId) as { received: number };
+
   const ingredientStmt = db.prepare(
     `SELECT ing.name, ri.qty, ri.unit, ing.unit as stockUnit, ing.unit_cost as unitCost
      FROM recipe_ingredients ri
@@ -70,6 +77,7 @@ export function getBatchBreakEven(db: DB, batchId: number): BatchBreakEven {
       batch.max_quota,
     ),
     costs,
+    receivedAmount: received,
     pendingItems: costed.reduce((sum, c) => sum + c.pending_qty, 0),
     products: costed.map((c) => ({
       productId: c.product_id,

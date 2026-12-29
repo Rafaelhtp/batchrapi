@@ -4,6 +4,7 @@ import path from 'path';
 import { Router, type NextFunction, type Response } from 'express';
 import type { ZodError } from 'zod';
 import type { DB } from '../db/connection.ts';
+import { refreshDemoDates } from '../db/seed.ts';
 import {
   createAuthMiddleware,
   hashPassword,
@@ -15,6 +16,7 @@ import {
 } from './auth.ts';
 import { unitCostFromPack } from '../lib/profit.ts';
 import { getBatchBreakEven } from './breakEven.ts';
+import { AttemptLimiter } from './rateLimit.ts';
 import {
   addSampleOrders,
   countOrdersPaidAfter,
@@ -26,6 +28,7 @@ import {
 import {
   atomicCheckout,
   cancelOrder,
+  closeEndedBatches,
   createWhatsAppOrder,
   DomainError,
   ensureClosingSoonNotifications,
@@ -119,22 +122,37 @@ function validateImageMagicBytes(buf: Buffer): 'png' | 'jpg' | 'webp' | null {
   return null;
 }
 
+const MINUTE = 60 * 1000;
+
+function sendTooMany(res: Response, waitMs: number, message: string) {
+  res.setHeader('Retry-After', Math.ceil(waitMs / 1000));
+  res.status(429).json({ error: `${message} Coba lagi dalam ${Math.ceil(waitMs / MINUTE)} menit.` });
+}
+
 const PACK_UNIT_ERROR = 'Satuan kemasan tidak cocok dengan satuan stok. Contoh yang benar: beli per kg, stok dalam gram.';
 
 export function createApiRouter(db: DB, uploadsDir: string) {
   const router = Router();
   const { optionalAuth, requireAuth, requireAdmin } = createAuthMiddleware(db);
 
+  // Login dihitung per alamat dan email, jadi orang iseng tidak bisa mengunci akun orang lain.
+  const failedLogins = new AttemptLimiter(10, 15 * MINUTE);
+  // Dapur coba dihitung per alamat; cukup longgar untuk satu ruangan yang memakai Wi-Fi yang sama.
+  const newTrials = new AttemptLimiter(30, 60 * MINUTE);
+
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
 
-  // Batalkan pesanan yang lewat batas bayar sebelum melayani permintaan, jadi kuota yang tampil selalu terbaru.
+  // Rapikan data yang bergantung waktu sebelum melayani permintaan, jadi kuota dan status yang tampil selalu terbaru.
+  // Tanggal data contoh digeser lebih dulu supaya PO contoh tidak ikut tertutup.
   router.use((_req, _res, next) => {
     try {
+      refreshDemoDates(db);
       expireUnpaidOrders(db);
+      closeEndedBatches(db);
     } catch (err) {
-      console.error('[Batas waktu bayar]', err);
+      console.error('[Pembaruan berkala]', err);
     }
     next();
   });
@@ -227,15 +245,23 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     }
 
     const normalizedEmail = parsed.data.email.toLowerCase();
+    const attemptKey = `${req.ip}|${normalizedEmail}`;
+    const waitMs = failedLogins.waitMs(attemptKey);
+    if (waitMs > 0) {
+      sendTooMany(res, waitMs, 'Terlalu banyak percobaan masuk yang salah.');
+      return;
+    }
     try {
       const row = db
         .prepare('SELECT id, password_hash FROM users WHERE email = ?')
         .get(normalizedEmail) as { id: number; password_hash: string } | undefined;
 
       if (!row || !verifyPassword(parsed.data.password, row.password_hash)) {
+        failedLogins.record(attemptKey);
         res.status(401).json({ error: 'Email atau kata sandi salah.' });
         return;
       }
+      failedLogins.clear(attemptKey);
 
       const user = loadUserById(db, row.id)!;
       startSession(req, res, user);
@@ -260,7 +286,17 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   router.post('/trial/start', optionalAuth, (req: AuthedRequest, res) => {
     try {
       const current = req.authUser?.storeId ?? null;
-      const ownerId = startTrial(db, isTrialStore(db, current) ? current : null);
+      const ownTrialId = isTrialStore(db, current) ? current : null;
+      // Mengulang dapur sendiri tidak menambah dapur baru, jadi tidak ikut dibatasi.
+      if (!ownTrialId) {
+        const waitMs = newTrials.waitMs(req.ip ?? '');
+        if (waitMs > 0) {
+          sendTooMany(res, waitMs, 'Terlalu banyak dapur contoh dibuat dari jaringan ini.');
+          return;
+        }
+        newTrials.record(req.ip ?? '');
+      }
+      const ownerId = startTrial(db, ownTrialId);
       const user = loadUserById(db, ownerId)!;
       startSession(req, res, user);
       res.status(201).json({ user });
@@ -404,7 +440,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
                     p.name, p.unit, p.image_url
              FROM batch_products bp
              JOIN products p ON p.id = bp.product_id
-             WHERE bp.batch_id = ?`,
+             WHERE bp.batch_id = ?
+             ORDER BY bp.id`,
           )
           .all(b.id);
         return { ...b, products };
@@ -452,7 +489,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
                     p.name, p.unit, p.image_url
              FROM batch_products bp
              JOIN products p ON p.id = bp.product_id
-             WHERE bp.batch_id = ?`,
+             WHERE bp.batch_id = ?
+             ORDER BY bp.id`,
           )
           .all(b.id);
         return { ...b, products };
@@ -786,6 +824,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       const recentOrders = db
         .prepare(
           `SELECT o.id, o.code, o.status, o.payment_mode, o.total_amount, o.paid_amount, o.pickup_code, o.source, o.created_at,
+                  EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'pending') as has_pending_proof,
                   COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone,
                   b.id as batch_id, b.name as batch_name,
                   ps.start_time as slot_start, ps.end_time as slot_end
@@ -1304,6 +1343,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       const orders = db
         .prepare(
           `SELECT o.*, COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone,
+                  EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'pending') as has_pending_proof,
                   ps.start_time as slot_start, ps.end_time as slot_end
            FROM orders o
            JOIN users u ON u.id = o.buyer_id
@@ -1374,6 +1414,15 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       return;
     }
     try {
+      if (parsed.data.status === 'open') {
+        const batch = db
+          .prepare('SELECT close_at FROM batches WHERE id = ? AND store_id = ?')
+          .get(batchId, req.authUser!.storeId) as { close_at: string } | undefined;
+        if (batch && Date.parse(batch.close_at) <= Date.now()) {
+          res.status(409).json({ error: 'Waktu tutup PO ini sudah lewat, jadi tidak bisa dibuka lagi. Buat PO baru.' });
+          return;
+        }
+      }
       const upd = db
         .prepare('UPDATE batches SET status = ?, closed_by_quota = 0 WHERE id = ? AND store_id = ?')
         .run(parsed.data.status, batchId, req.authUser!.storeId);
@@ -1523,6 +1572,13 @@ export function createApiRouter(db: DB, uploadsDir: string) {
 
       if (order.status === 'cancelled') {
         res.status(409).json({ error: 'Pesanan ini sudah dibatalkan.' });
+        return;
+      }
+
+      if (parsed.data.status === 'picked_up') {
+        // Aturannya sama dengan kode ambil: harus lunas dan belum pernah diambil.
+        verifyPickupCode(db, req.authUser!.id, order.pickup_code);
+        res.json({ ok: true, status: 'picked_up' });
         return;
       }
 

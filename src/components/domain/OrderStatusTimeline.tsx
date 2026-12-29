@@ -22,9 +22,11 @@ const ORDER_INDEX: Record<OrderStatus, number> = {
 export function OrderStatusTimeline({
   status,
   paymentMode = 'dp',
+  hasPendingProof = false,
 }: {
   status: OrderStatus;
   paymentMode?: 'dp' | 'full';
+  hasPendingProof?: boolean;
 }) {
   if (status === 'cancelled') {
     return (
@@ -68,7 +70,9 @@ export function OrderStatusTimeline({
             >
               {isDone ? <Check className="w-3.5 h-3.5" /> : i + 1}
             </span>
-            <span className="text-xs font-semibold leading-tight">{step.label}</span>
+            <span className="text-xs font-semibold leading-tight">
+              {isActive && step.key === 'pending_payment' && hasPendingProof ? 'Bukti Sedang Dicek' : step.label}
+            </span>
           </li>
         );
       })}

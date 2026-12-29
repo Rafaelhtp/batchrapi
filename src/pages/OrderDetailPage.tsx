@@ -11,7 +11,7 @@ import {
   formatDateWIB,
   formatRupiah,
   formatTimeWIB,
-  ORDER_STATUS_META,
+  getOrderStatusMeta,
   PAYMENT_STATUS_META,
 } from '../lib/utils';
 import { useAuth } from '../context/AuthContext';
@@ -94,7 +94,8 @@ export function OrderDetailPage() {
   }
 
   const remaining = Math.max(0, order.total_amount - order.paid_amount);
-  const statusMeta = ORDER_STATUS_META[order.status];
+  const hasPendingProof = payments.some((p) => p.status === 'pending');
+  const statusMeta = getOrderStatusMeta(order.status, hasPendingProof);
   const isWhatsApp = order.source === 'whatsapp';
   const isBuyer = !isWhatsApp && user?.id === order.buyer_id;
 
@@ -231,7 +232,11 @@ export function OrderDetailPage() {
           </div>
         </div>
 
-        <OrderStatusTimeline status={order.status} paymentMode={order.payment_mode} />
+        <OrderStatusTimeline
+          status={order.status}
+          paymentMode={order.payment_mode}
+          hasPendingProof={hasPendingProof}
+        />
         {order.status === 'cancelled' &&
           order.paid_amount === 0 &&
           order.payment_due_at &&

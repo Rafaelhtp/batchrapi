@@ -18,7 +18,7 @@ import {
   cn,
   formatDateTimeWIB,
   formatRupiah,
-  ORDER_STATUS_META,
+  getOrderStatusMeta,
 } from '../../lib/utils';
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
@@ -47,6 +47,7 @@ interface DashboardOrderRow {
   id: number;
   code: string;
   status: OrderStatus;
+  has_pending_proof: number;
   payment_mode: 'dp' | 'full';
   total_amount: number;
   paid_amount: number;
@@ -374,7 +375,7 @@ export function AdminDashboardPage() {
                     </tr>
                   ) : (
                     filteredOrders.map((ord) => {
-                      const meta = ORDER_STATUS_META[ord.status];
+                      const meta = getOrderStatusMeta(ord.status, Boolean(ord.has_pending_proof));
                       return (
                         <tr key={ord.id} className="hover:bg-stone-50">
                           <td className="py-3 px-4">

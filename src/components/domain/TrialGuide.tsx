@@ -120,11 +120,6 @@ function GuideBar({ status }: { status: TrialStatus }) {
           },
           secondary: { label: 'Pesan sebagai Pembeli', run: () => open(`/batches/${batchId}`) },
         };
-      case 'bahan':
-        return {
-          hint: `${status.paidOrders} pesanan sudah dibayar. Bahannya dihitung dari resep, lalu dikurangi stok dapur.`,
-          action: { label: isOpen ? 'Tutup PO dan Hitung Bahan' : 'Hitung Bahan', run: calculate },
-        };
       case 'bayar':
         return {
           hint: `${status.pendingPayments} bukti transfer menunggu. Klik fotonya dan cocokkan nominalnya dengan tagihan. Tolak kalau kurang.`,
@@ -133,11 +128,16 @@ function GuideBar({ status }: { status: TrialStatus }) {
               ? undefined
               : { label: 'Buka Bukti Transfer', run: () => open('/admin/payments') },
         };
+      case 'bahan':
+        return {
+          hint: `${status.paidOrders} pesanan sudah dibayar. Bahannya dihitung dari resep, lalu dikurangi stok dapur.`,
+          action: { label: isOpen ? 'Tutup PO dan Hitung Bahan' : 'Hitung Bahan', run: calculate },
+        };
       case 'laba': {
         const result =
           status.profit === null
             ? 'Modal bahannya belum lengkap, jadi labanya belum bisa dihitung.'
-            : `${status.profit < 0 ? 'Masih rugi' : 'Laba bersih'} ${formatRupiah(Math.abs(status.profit))} dari ${status.soldItems} item yang sudah dibayar.`;
+            : `${status.profit < 0 ? 'Masih rugi' : 'Laba bersih'} ${formatRupiah(Math.abs(status.profit))} dari ${status.soldItems} item terjual, setelah semua pesanan lunas.`;
         const stale = status.unlistedOrders > 0;
         return {
           hint: stale ? `${result} Ada ${status.unlistedOrders} pesanan yang bahannya belum masuk daftar belanja.` : result,

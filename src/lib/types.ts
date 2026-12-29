@@ -150,6 +150,8 @@ export interface OrderDetail {
   source?: OrderSource;
   /** Lewat waktu ini pesanan yang belum dibayar batal otomatis. Null untuk pesanan lama. */
   payment_due_at?: string | null;
+  /** 1 jika ada bukti transfer yang belum dicek penjual. Hanya diisi di halaman penjual. */
+  has_pending_proof?: number;
   created_at: string;
   buyer_name?: string;
   buyer_phone?: string;
@@ -249,6 +251,8 @@ export interface NotificationItem {
 export interface BatchBreakEven extends BreakEvenProgress {
   /** Item dari pesanan yang DP-nya belum terverifikasi; belum dihitung ke progres */
   pendingItems: number;
+  /** Uang yang benar-benar sudah masuk dari pesanan terjual; sisanya belum dilunasi pembeli */
+  receivedAmount: number;
   costs: OperatingCosts;
   products: Array<ProductCost & { productId: number; name: string; price: number }>;
 }

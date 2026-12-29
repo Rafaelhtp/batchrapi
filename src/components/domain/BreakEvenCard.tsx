@@ -128,7 +128,11 @@ export function BreakEvenCard({
           </div>
 
           {data.current && (
-            <MoneyTable title={`Dari ${data.soldItems} item yang sudah terjual`} data={data.current} />
+            <MoneyTable
+              title={`Dari ${data.soldItems} item yang sudah terjual`}
+              data={data.current}
+              received={data.receivedAmount}
+            />
           )}
 
           {outOfReach && (
