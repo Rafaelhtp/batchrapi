@@ -50,11 +50,11 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
     );
 
     const sariId = Number(
-      insertUser.run('sari@batchrapi.id', demoPassHash, 'Bu Sari Rahmawati', 'admin', '6281220011223', nowIso)
+      insertUser.run('sari@takar.test', demoPassHash, 'Bu Sari Rahmawati', 'admin', '6281220011223', nowIso)
         .lastInsertRowid,
     );
     const rinaId = Number(
-      insertUser.run('rina@batchrapi.id', demoPassHash, 'Mbak Rina Kartika', 'admin', '6281311223344', nowIso)
+      insertUser.run('rina@takar.test', demoPassHash, 'Mbak Rina Kartika', 'admin', '6281311223344', nowIso)
         .lastInsertRowid,
     );
     const andiId = Number(
@@ -643,9 +643,9 @@ if (isDirectRun) {
   if (res.skipped) {
     console.log('Database sudah berisi data. Gunakan `npm run db:seed -- --reset` untuk reset data demo.');
   } else {
-    console.log('Seed data demo BatchRapi berhasil dibuat!');
-    console.log('Admin 1 (Bandung): sari@batchrapi.id / demo1234');
-    console.log('Admin 2 (Jakarta): rina@batchrapi.id / demo1234');
+    console.log('Seed data demo TAKAR berhasil dibuat!');
+    console.log('Admin 1 (Bandung): sari@takar.test / demo1234');
+    console.log('Admin 2 (Jakarta): rina@takar.test / demo1234');
     console.log('Pembeli 1:         andi@pembeli.id / demo1234');
     console.log('Pembeli 2:         nadia@pembeli.id / demo1234');
   }

@@ -26,7 +26,7 @@ function Footer() {
     <footer className="bg-forest mt-auto no-print">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-leaf-100/80">
         <div className="text-center sm:text-left">
-          <strong className="text-white">BatchRapi</strong>, sistem Open PO anti-boncos untuk UMKM kuliner rumahan.
+          <strong className="text-white">TAKAR</strong>, sistem pengelolaan usaha untuk UMKM kuliner rumahan.
         </div>
         <div className="flex items-center gap-5 whitespace-nowrap">
           <Link to="/" className="hover:text-white">

@@ -17,7 +17,7 @@ function setupSeededDb(): DB {
   return db;
 }
 
-describe('BatchRapi Core Business Engine', () => {
+describe('TAKAR Core Business Engine', () => {
   let db: DB;
   let adminSariId: number;
   let buyerAndiId: number;
@@ -29,7 +29,7 @@ describe('BatchRapi Core Business Engine', () => {
 
   beforeEach(() => {
     db = setupSeededDb();
-    adminSariId = (db.prepare(`SELECT id FROM users WHERE email = 'sari@batchrapi.id'`).get() as { id: number }).id;
+    adminSariId = (db.prepare(`SELECT id FROM users WHERE email = 'sari@takar.test'`).get() as { id: number }).id;
     buyerAndiId = (db.prepare(`SELECT id FROM users WHERE email = 'andi@pembeli.id'`).get() as { id: number }).id;
     buyerNadiaId = (db.prepare(`SELECT id FROM users WHERE email = 'nadia@pembeli.id'`).get() as { id: number }).id;
 

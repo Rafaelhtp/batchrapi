@@ -173,7 +173,7 @@ export function WorkflowShowcase() {
   return (
     <section id="alur" className="border-t border-stone-200 pt-20 sm:pt-28">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6 pb-16 sm:pb-24">
-        <ScrollStatement text="Anda yang memasak. BatchRapi yang menghitung untungnya, mengunci kuotanya, menjaga batas DP, dan menyusun daftar belanjanya." />
+        <ScrollStatement text="Anda yang memasak. TAKAR yang menghitung untungnya, mengunci kuotanya, menjaga batas DP, dan menyusun daftar belanjanya." />
         <p className="text-lg text-stone-600 max-w-xl">
           Coba jalankan satu PO contoh di bawah ini. Angka yang Anda ubah terbawa sampai langkah terakhir.
         </p>

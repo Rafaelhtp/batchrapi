@@ -37,8 +37,8 @@ const idOf = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) 
 beforeEach(() => {
   db = createDatabase(':memory:');
   seedDatabase(db);
-  sariId = idOf(`SELECT id FROM users WHERE email = 'sari@batchrapi.id'`);
-  rinaId = idOf(`SELECT id FROM users WHERE email = 'rina@batchrapi.id'`);
+  sariId = idOf(`SELECT id FROM users WHERE email = 'sari@takar.test'`);
+  rinaId = idOf(`SELECT id FROM users WHERE email = 'rina@takar.test'`);
   andiId = idOf(`SELECT id FROM users WHERE email = 'andi@pembeli.id'`);
   batchId = idOf(
     `SELECT b.id FROM batches b JOIN stores s ON s.id = b.store_id WHERE s.owner_id = ? AND b.status = 'open'`,
@@ -256,7 +256,7 @@ describe('API pesanan WhatsApp dan batas waktu', () => {
   });
 
   beforeEach(async () => {
-    uploads = mkdtempSync(path.join(tmpdir(), 'batchrapi-'));
+    uploads = mkdtempSync(path.join(tmpdir(), 'takar-'));
     const app = express();
     app.use(express.json());
     app.use(createApiRouter(db, uploads));
@@ -273,10 +273,10 @@ describe('API pesanan WhatsApp dan batas waktu', () => {
 
   it('hanya pemilik PO yang bisa mencatat; nomor diseragamkan dan yang salah ditolak', async () => {
     const url = `/admin/batches/${batchId}/whatsapp-orders`;
-    const sari = await login('sari@batchrapi.id');
+    const sari = await login('sari@takar.test');
     expect((await call('POST', url, undefined, form())).status).toBe(401);
     expect((await call('POST', url, await login('andi@pembeli.id'), form())).status).toBe(403);
-    expect((await call('POST', url, await login('rina@batchrapi.id'), form())).status).toBe(404);
+    expect((await call('POST', url, await login('rina@takar.test'), form())).status).toBe(404);
     expect((await call('POST', url, sari, form({ customerPhone: '12' }))).status).toBe(400);
     expect((await call('POST', url, sari, form({ customerPhone: 'nomor saya' }))).status).toBe(400);
 
@@ -288,7 +288,7 @@ describe('API pesanan WhatsApp dan batas waktu', () => {
   });
 
   it('nama pembeli tampil di halaman penjual, bukan nama penjual, dan tidak masuk "Pesanan Saya"', async () => {
-    const sari = await login('sari@batchrapi.id');
+    const sari = await login('sari@takar.test');
     const { orderId } = (await call('POST', `/admin/batches/${batchId}/whatsapp-orders`, sari, form({ received: 'dp' }))).body;
 
     const detail = (await call('GET', `/orders/${orderId}`, sari)).body.order;
@@ -314,7 +314,7 @@ describe('API pesanan WhatsApp dan batas waktu', () => {
   });
 
   it('pembatalan lewat API mengembalikan kuota; pesanan batal tidak bisa dihidupkan lagi', async () => {
-    const sari = await login('sari@batchrapi.id');
+    const sari = await login('sari@takar.test');
     const before = quota();
     const url = `/admin/orders/${appOrder().orderId}/status`;
     expect((await call('PATCH', url, sari, { status: 'cancelled' })).status).toBe(200);

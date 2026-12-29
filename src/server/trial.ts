@@ -101,7 +101,7 @@ export function startTrial(db: DB, replaceStoreId: number | null = null, now: Da
       db
         .prepare(
           `INSERT INTO stores (owner_id, name, slug, city, description, whatsapp, logo_url, dp_percentage, bank_info, is_trial, created_at)
-           VALUES (?, 'Dapur Coba', ?, 'Bandung', 'Dapur contoh untuk mencoba BatchRapi.', '', ?, 50, 'BCA 0000000000 a.n. Dapur Coba (contoh)', 1, ?)`,
+           VALUES (?, 'Dapur Coba', ?, 'Bandung', 'Dapur contoh untuk mencoba TAKAR.', '', ?, 50, 'BCA 0000000000 a.n. Dapur Coba (contoh)', 1, ?)`,
         )
         .run(ownerId, `coba-${token}`, SEED_IMAGES.dimsumAyam, nowIso).lastInsertRowid,
     );

@@ -236,7 +236,7 @@ export function migrateDatabase(db: DB) {
 }
 
 export function createDatabase(dbPath?: string): DB {
-  const target = dbPath ?? process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'batchrapi.db');
+  const target = dbPath ?? process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'takar.db');
   if (target !== ':memory:') {
     const dir = path.dirname(target);
     if (!fs.existsSync(dir)) {

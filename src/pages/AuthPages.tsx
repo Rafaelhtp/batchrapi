@@ -9,8 +9,8 @@ import { HERO_IMAGE_URL } from '../lib/utils';
 import { Button, Input, Label } from '../components/ui/primitives';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin: Dapur Bu Sari (Bandung)', email: 'sari@batchrapi.id', role: 'admin' },
-  { label: 'Admin: Dimsum Mbak Rina (Jakarta)', email: 'rina@batchrapi.id', role: 'admin' },
+  { label: 'Admin: Dapur Bu Sari (Bandung)', email: 'sari@takar.test', role: 'admin' },
+  { label: 'Admin: Dimsum Mbak Rina (Jakarta)', email: 'rina@takar.test', role: 'admin' },
   { label: 'Pembeli: Andi Pratama', email: 'andi@pembeli.id', role: 'buyer' },
   { label: 'Pembeli: Nadia Kusuma', email: 'nadia@pembeli.id', role: 'buyer' },
 ];
@@ -80,7 +80,7 @@ export function LoginPage() {
   return (
     <AuthShell>
       <div className="space-y-1.5">
-        <h1 className="font-display text-3xl text-stone-950">Masuk ke BatchRapi</h1>
+        <h1 className="font-display text-3xl text-stone-950">Masuk ke TAKAR</h1>
         <p className="text-sm text-stone-500">
           Kelola pesanan Pre-Order atau operasional dapur UMKM Anda.
         </p>
@@ -224,7 +224,7 @@ export function RegisterPage() {
   return (
     <AuthShell>
       <div className="space-y-1.5">
-        <h1 className="font-display text-3xl text-stone-950">Daftar Akun BatchRapi</h1>
+        <h1 className="font-display text-3xl text-stone-950">Daftar Akun TAKAR</h1>
         <p className="text-sm text-stone-500">
           Pilih peran Anda untuk mulai memesan atau mengelola Open PO UMKM.
         </p>
