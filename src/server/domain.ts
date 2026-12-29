@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { DB } from '../db/connection.ts';
 import { convertQty } from '../lib/profit.ts';
+import type { StoreSetup } from '../lib/setup.ts';
 import type { ShoppingListGap } from '../lib/types.ts';
 
 export class DomainError extends Error {
@@ -585,6 +586,45 @@ export function cancelOrder(db: DB, orderId: number, now: Date = new Date()): { 
 }
 
 /**
+ * Pembatalan oleh penjual: bukti transfer yang belum dicek dikeluarkan dari antrean verifikasi, dan pembeli diberi tahu.
+ * Mengembalikan false jika pesanan memang tidak bisa dibatalkan.
+ */
+export function cancelOrderBySeller(db: DB, orderId: number, now: Date = new Date()): boolean {
+  const nowIso = now.toISOString();
+  const tx = db.transaction(() => {
+    if (!cancelOrder(db, orderId, now)) return false;
+    const pending = db
+      .prepare(
+        `UPDATE payments SET status = 'rejected', verified_at = ?, note = 'Pesanan dibatalkan penjual'
+         WHERE order_id = ? AND status = 'pending'`,
+      )
+      .run(nowIso, orderId).changes;
+    const order = db
+      .prepare(
+        `SELECT o.code, o.buyer_id, o.source, o.paid_amount, s.name as store_name
+         FROM orders o JOIN batches b ON b.id = o.batch_id JOIN stores s ON s.id = b.store_id WHERE o.id = ?`,
+      )
+      .get(orderId) as { code: string; buyer_id: number; source: string; paid_amount: number; store_name: string };
+    // Pembeli WhatsApp tidak punya akun; penjual mengabarinya lewat chat.
+    if (order.source === 'app') {
+      createNotification(
+        db,
+        order.buyer_id,
+        'order_cancelled',
+        `Pesanan ${order.code} dibatalkan penjual`,
+        order.paid_amount > 0 || pending > 0
+          ? `Hubungi ${order.store_name} untuk pengembalian uang yang sudah Anda transfer.`
+          : 'Anda tidak perlu membayar pesanan ini.',
+        `/orders/${orderId}`,
+        nowIso,
+      );
+    }
+    return true;
+  });
+  return tx.immediate();
+}
+
+/**
  * Membatalkan pesanan yang belum dibayar sampai batas waktunya. Pesanan dengan bukti transfer
  * yang masih menunggu dicek penjual tidak dibatalkan. Mengembalikan jumlah pesanan yang dibatalkan.
  */
@@ -646,6 +686,19 @@ export function expireUnpaidOrders(db: DB, now: Date = new Date()): number {
     return count;
   });
   return tx.immediate();
+}
+
+/** Kesiapan toko untuk panduan penjual baru. */
+export function getStoreSetup(db: DB, storeId: number): StoreSetup {
+  const row = db
+    .prepare(
+      `SELECT s.bank_info != '' as bank,
+              EXISTS (SELECT 1 FROM products p WHERE p.store_id = s.id AND p.is_active = 1) as product,
+              EXISTS (SELECT 1 FROM batches b WHERE b.store_id = s.id) as batch
+       FROM stores s WHERE s.id = ?`,
+    )
+    .get(storeId) as { bank: number; product: number; batch: number };
+  return { hasBankInfo: row.bank === 1, hasProduct: row.product === 1, hasBatch: row.batch === 1 };
 }
 
 /** Menutup PO yang waktu tutupnya sudah lewat, supaya label, filter, dan jumlah "PO Buka" sesuai kenyataan. */

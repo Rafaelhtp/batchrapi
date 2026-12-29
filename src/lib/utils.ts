@@ -148,13 +148,14 @@ export function buildCustomerOrderLink(order: OrderDetail, items: OrderItemSumma
   if (order.status === 'cancelled') {
     lines.push('', 'Mohon maaf, pesanan ini sudah dibatalkan. Silakan hubungi kami jika ingin memesan lagi.');
   } else {
+    const toBank = order.store_bank_info ? ` ke ${order.store_bank_info}` : '';
     if (order.status === 'pending_payment') {
-      lines.push('', `Mohon transfer DP ${formatRupiah(order.dp_amount)} ke ${order.store_bank_info}`);
+      lines.push('', `Mohon transfer DP ${formatRupiah(order.dp_amount)}${toBank}`);
       if (order.payment_due_at) {
         lines.push(`paling lambat ${formatDateTimeWIB(order.payment_due_at)}. Lewat dari itu pesanan batal otomatis.`);
       }
     } else if (remaining > 0) {
-      lines.push('', `DP sudah kami terima. Sisa pembayaran: ${formatRupiah(remaining)} ke ${order.store_bank_info}`);
+      lines.push('', `DP sudah kami terima. Sisa pembayaran: ${formatRupiah(remaining)}${toBank}`);
     } else {
       lines.push('', 'Pembayaran sudah lunas. Terima kasih!');
     }

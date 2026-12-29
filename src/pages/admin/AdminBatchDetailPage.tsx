@@ -73,6 +73,8 @@ export function AdminBatchDetailPage() {
   const [generating, setGenerating] = useState(false);
   const [waOrderOpen, setWaOrderOpen] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<BatchStatus | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<BatchOrderRow | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -151,6 +153,28 @@ export function AdminBatchDetailPage() {
       await loadDetail();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memperbarui status pesanan.');
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    try {
+      await apiFetch(`/api/admin/orders/${cancelTarget.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'cancelled' }),
+      });
+      toast.success(
+        cancelTarget.source === 'whatsapp'
+          ? 'Pesanan dibatalkan. Kabari pembeli lewat WhatsApp dari halaman Detail.'
+          : 'Pesanan dibatalkan dan pembeli sudah diberi tahu.',
+      );
+      setCancelTarget(null);
+      await loadDetail();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal membatalkan pesanan.');
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -304,6 +328,35 @@ export function AdminBatchDetailPage() {
         </div>
       </Dialog>
 
+      <Dialog
+        open={cancelTarget !== null}
+        onClose={() => setCancelTarget(null)}
+        title={`Batalkan pesanan ${cancelTarget?.buyer_name ?? ''}?`}
+      >
+        {cancelTarget && (
+          <>
+            <p className="text-sm text-stone-700">
+              Kuota dan jam ambilnya dikembalikan. Pesanan {cancelTarget.code} tidak bisa diaktifkan lagi.
+            </p>
+            {(cancelTarget.paid_amount > 0 || Boolean(cancelTarget.has_pending_proof)) && (
+              <p className="mt-3 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                {cancelTarget.paid_amount > 0
+                  ? `Pembeli sudah membayar ${formatRupiah(cancelTarget.paid_amount)}. Kembalikan uangnya langsung ke pembeli.`
+                  : 'Ada bukti transfer yang belum dicek. Kalau uangnya sudah masuk, kembalikan langsung ke pembeli.'}
+              </p>
+            )}
+          </>
+        )}
+        <div className="flex justify-end gap-2 pt-5">
+          <Button variant="outline" disabled={cancelling} onClick={() => setCancelTarget(null)}>
+            Tidak Jadi
+          </Button>
+          <Button variant="danger" disabled={cancelling} onClick={() => void handleCancelOrder()}>
+            {cancelling ? 'Membatalkan...' : 'Ya, Batalkan'}
+          </Button>
+        </div>
+      </Dialog>
+
       {tab === 'orders' && (
         <div className="bg-white border border-stone-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
@@ -370,6 +423,16 @@ export function AdminBatchDetailPage() {
                           >
                             Detail
                           </Link>
+                          {ord.status !== 'cancelled' && ord.status !== 'picked_up' && (
+                            <button
+                              type="button"
+                              onClick={() => setCancelTarget(ord)}
+                              aria-label={`Batalkan pesanan ${ord.code}`}
+                              className="text-xs font-semibold text-red-700 hover:underline"
+                            >
+                              Batalkan
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

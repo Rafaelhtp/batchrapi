@@ -12,9 +12,9 @@
 
 ## Ringkasan Arsitektur & Keputusan Teknis
 
-- **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + komponen UI bergaya shadcn/ui (`Plus Jakarta Sans` & `JetBrains Mono` dengan `tabular-nums`, mobile-first hingga `375px`).
-- **Backend**: Express + TypeScript (`server.ts`) dengan validasi **Zod** di seluruh *boundary* API & formulir, autentikasi email/password (`scrypt` + token sesi HMAC-SHA256 di memori), dan RBAC ketat (`buyer` vs `admin`).
-- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih atas permintaan pengguna (*skip Cloud SQL*) agar 100% gratis tanpa biaya cloud tambahan, mendukung **14 tabel relasional penuh** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* slot pickup.
+- **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + komponen UI bergaya shadcn/ui (`Young Serif` untuk judul, `Source Sans 3` untuk teks dan angka dengan `tabular-nums`, mobile-first hingga `375px`).
+- **Backend**: Express + TypeScript (`server.ts`) dengan validasi **Zod** di seluruh *boundary* API & formulir, autentikasi email/password (`scrypt` + token sesi HMAC-SHA256 dalam cookie `httpOnly`, `SameSite=Lax`, berlaku 7 hari), dan RBAC ketat (`buyer` vs `admin`).
+- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih karena cukup satu berkas tanpa server database terpisah, sehingga murah dijalankan untuk UMKM. Berisi **15 tabel relasional** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* slot pickup.
 - **Health Check**: `GET /api/health` mengembalikan status koneksi DB, engine, jumlah entitas, dan versi aplikasi.
 
 ---
@@ -67,7 +67,7 @@
 
 ### Alur BoM Engine (Daftar Belanja Otomatis)
 ```
-[Admin klik "Generate Daftar Belanja" pada Batch berstatus CLOSED]
+[Admin klik "Buat Daftar Belanja" pada Batch berstatus CLOSED]
           │
           ▼
   Ambil semua order aktif (status >= 'dp_paid': dp_paid, paid, ready, picked_up)
@@ -90,8 +90,8 @@
 ## Setup Lokal & Perintah Penting
 
 ```bash
-# 1. Install dependensi
-npm install
+# 1. Install dependensi (versinya persis seperti di package-lock.json)
+npm ci --ignore-scripts
 
 # 2. (Opsional) Salin environment variables
 cp .env.example .env
@@ -103,7 +103,7 @@ npm run db:seed
 # 4. Jalankan server development (port 3000)
 npm run dev
 
-# 5. Jalankan seluruh unit test (Vitest — 10 test kritis)
+# 5. Jalankan seluruh unit test (Vitest)
 npm test
 
 # 6. Verifikasi TypeScript & production build
@@ -119,9 +119,9 @@ Buka **`/coba`**. Server membuat dapur contoh milik pengunjung itu saja (produk,
 
 1. **Buat Open PO**: formulir sudah terisi contoh, lengkap dengan perkiraan laba sebelum PO dibuka.
 2. **Terima pesanan**: lima pesanan contoh masuk dari halaman PO dan WhatsApp. Bisa juga memesan sendiri sebagai pembeli.
-3. **Hitung bahan**: PO ditutup, lalu daftar belanja dihitung dari resep, pesanan yang sudah dibayar, dan stok.
-4. **Periksa pembayaran**: tiga bukti transfer menunggu, salah satunya sengaja kurang bayar.
-5. **Lihat laba**: laba bersih dari pesanan yang pembayarannya sudah diterima.
+3. **Periksa pembayaran**: tiga bukti transfer menunggu, salah satunya sengaja kurang bayar.
+4. **Hitung bahan**: PO ditutup, lalu daftar belanja dihitung dari resep, pesanan yang sudah dibayar, dan stok.
+5. **Lihat laba**: laba bersih PO, dengan uang yang sudah diterima dan yang belum lunas ditulis terpisah.
 
 - Pesanan contoh memakai fungsi checkout dan pembayaran yang sama dengan toko sungguhan (`src/server/trial.ts`), jadi kuota, slot, DP, dan daftar belanjanya nyata.
 - Toko coba ditandai `stores.is_trial`, tidak tampil di katalog publik, dan dihapus setelah 7 hari atau saat jumlahnya melewati 200.
@@ -140,7 +140,7 @@ Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login c
 | **Pembeli 2** | Nadia Kusuma | `nadia@pembeli.id` | `demo1234` |
 
 ### Tips Uji Cepat
-- **Cek BoM Daftar Belanja**: Masuk sebagai `sari@takar.test` → **Batch Open PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
+- **Cek BoM Daftar Belanja**: Masuk sebagai `sari@takar.test` → **Jadwal PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
 - **Cek Verifikasi Pembayaran**: Masuk sebagai `sari@takar.test` → **Verifikasi Bayar** (ada bukti DP `PO-20261224-A101` menunggu persetujuan).
 - **Cek Validasi Kode Pickup**: Masuk sebagai `sari@takar.test` → **Jadwal Ambil** → masukkan kode **`X6D3Q8`** untuk validasi pickup order siap ambil.
 - **Cek Pelunasan Pembeli**: Masuk sebagai `andi@pembeli.id` → **Pesanan Saya** → buka `PO-20261224-B202` (status *DP Terverifikasi*) untuk unggah bukti pelunasan.

@@ -27,7 +27,7 @@ import {
 } from './trial.ts';
 import {
   atomicCheckout,
-  cancelOrder,
+  cancelOrderBySeller,
   closeEndedBatches,
   createWhatsAppOrder,
   DomainError,
@@ -35,6 +35,7 @@ import {
   expireUnpaidOrders,
   generateShoppingList,
   getShoppingListGaps,
+  getStoreSetup,
   recordPayment,
   submitPayment,
   verifyPayment,
@@ -220,7 +221,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
           }
           db.prepare(
             `INSERT INTO stores (owner_id, name, slug, city, description, whatsapp, logo_url, dp_percentage, bank_info, created_at)
-             VALUES (?, ?, ?, ?, '', ?, '', 50, 'Silakan lengkapi info rekening di pengaturan toko', ?)`,
+             VALUES (?, ?, ?, ?, '', ?, '', 50, '', ?)`,
           ).run(userId, finalStoreName, candidateSlug, storeCity ?? 'Bandung', phone, nowIso);
         }
 
@@ -838,7 +839,12 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         )
         .all(storeId);
 
-      res.json({ summary, activeShoppingList: activeShoppingList ?? null, orders: recentOrders });
+      res.json({
+        summary,
+        activeShoppingList: activeShoppingList ?? null,
+        orders: recentOrders,
+        setup: getStoreSetup(db, storeId),
+      });
     } catch (err) {
       handleError(res, err);
     }
@@ -1230,7 +1236,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
            ORDER BY b.created_at DESC`,
         )
         .all(req.authUser!.storeId);
-      res.json({ batches });
+      res.json({ batches, setup: getStoreSetup(db, req.authUser!.storeId!) });
     } catch (err) {
       handleError(res, err);
     }
@@ -1255,6 +1261,10 @@ export function createApiRouter(db: DB, uploadsDir: string) {
 
     try {
       const storeId = req.authUser!.storeId!;
+      if (!getStoreSetup(db, storeId).hasBankInfo) {
+        res.status(409).json({ error: 'Isi rekening toko dulu, supaya pembeli tahu harus transfer ke mana.' });
+        return;
+      }
       const tx = db.transaction(() => {
         const bRes = db
           .prepare(
@@ -1588,7 +1598,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       }
 
       if (parsed.data.status === 'cancelled') {
-        if (!cancelOrder(db, orderId)) {
+        if (!cancelOrderBySeller(db, orderId)) {
           res.status(409).json({ error: 'Pesanan yang sudah diambil tidak bisa dibatalkan.' });
           return;
         }

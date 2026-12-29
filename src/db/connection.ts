@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS stores (
   whatsapp TEXT NOT NULL DEFAULT '',
   logo_url TEXT NOT NULL DEFAULT '',
   dp_percentage INTEGER NOT NULL DEFAULT 50 CHECK (dp_percentage >= 10 AND dp_percentage <= 90),
-  bank_info TEXT NOT NULL DEFAULT 'BCA 1234567890 a.n. Pemilik Toko',
+  bank_info TEXT NOT NULL DEFAULT '',
   is_trial INTEGER NOT NULL DEFAULT 0 CHECK (is_trial IN (0, 1)),
   created_at TEXT NOT NULL
 );
@@ -222,6 +222,11 @@ export function migrateDatabase(db: DB) {
 
     // Dapur contoh dari mode coba, tidak tampil di katalog publik.
     addColumn('stores', 'is_trial', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_trial IN (0, 1))');
+
+    // Versi sebelumnya mengisi rekening toko baru dengan kalimat ini, dan kalimatnya ikut tampil ke pembeli.
+    if (hasColumn('stores', 'bank_info')) {
+      db.exec("UPDATE stores SET bank_info = '' WHERE bank_info = 'Silakan lengkapi info rekening di pengaturan toko'");
+    }
 
     // Batas waktu DP. Pesanan lama tidak punya payment_due_at, jadi tidak ikut dibatalkan otomatis.
     addColumn('batches', 'dp_deadline_hours', 'INTEGER NOT NULL DEFAULT 24 CHECK (dp_deadline_hours > 0)');

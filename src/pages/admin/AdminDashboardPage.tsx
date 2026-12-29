@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarClock,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
+import { nextSetupStep, type StoreSetup } from '../../lib/setup';
 import type { BatchListItem, OrderSource, OrderStatus } from '../../lib/types';
 import {
   cn,
@@ -23,6 +24,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { QuotaGauge, RevenueByBatch } from '../../components/domain/DashboardCharts';
+import { SetupChecklist } from '../../components/domain/SetupChecklist';
 import { Button, Dialog, Input, Label, Skeleton, Textarea } from '../../components/ui/primitives';
 
 interface DashboardSummary {
@@ -135,7 +137,9 @@ function KpiCard({
 
 export function AdminDashboardPage() {
   const { user, refreshUser } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [setup, setSetup] = useState<StoreSetup | null>(null);
   const [activeSL, setActiveSL] = useState<ActiveShoppingList | null>(null);
   const [orders, setOrders] = useState<DashboardOrderRow[]>([]);
   const [batches, setBatches] = useState<BatchListItem[]>([]);
@@ -155,12 +159,14 @@ export function AdminDashboardPage() {
           summary: DashboardSummary;
           activeShoppingList: ActiveShoppingList | null;
           orders: DashboardOrderRow[];
+          setup: StoreSetup;
         }>('/api/admin/dashboard'),
         apiFetch<{ batches: BatchListItem[] }>('/api/admin/batches'),
       ]);
       setSummary(res.summary);
       setActiveSL(res.activeShoppingList);
       setOrders(res.orders);
+      setSetup(res.setup);
       setBatches(batchRes.batches);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memuat dashboard.');
@@ -184,6 +190,14 @@ export function AdminDashboardPage() {
       toast.error('Gagal memuat data toko.');
     }
   };
+
+  // Tautan ?profil=1 langsung membuka pengaturan toko, misalnya untuk mengisi rekening
+  const profileRequested = searchParams.has('profil');
+  useEffect(() => {
+    if (user?.role !== 'admin' || !profileRequested) return;
+    setSearchParams({}, { replace: true });
+    void openStoreSettings();
+  }, [user, profileRequested]);
 
   const handleSaveStore = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,6 +265,16 @@ export function AdminDashboardPage() {
         </div>
       ) : (
         <>
+          {/* Dapur mode coba sudah punya panduannya sendiri */}
+          {setup && nextSetupStep(setup) && !user?.isTrial && (
+            <section className="bg-white border border-leaf-200 rounded-xl p-5" aria-labelledby="setup-title">
+              <h2 id="setup-title" className="text-base font-bold text-stone-900 mb-4">
+                Siapkan toko Anda sebelum menerima pesanan
+              </h2>
+              <SetupChecklist setup={setup} />
+            </section>
+          )}
+
           {/* Ringkasan angka */}
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
             <KpiCard
@@ -481,6 +505,7 @@ export function AdminDashboardPage() {
               <Input
                 id="st-bank"
                 required
+                placeholder="Contoh: BCA 1234567890 a.n. Ibu Dewi"
                 value={storeForm.bank_info}
                 onChange={(e) => setStoreForm({ ...storeForm, bank_info: e.target.value })}
               />

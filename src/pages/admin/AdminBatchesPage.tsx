@@ -12,11 +12,13 @@ import {
   fromLocalWIBToIso,
 } from '../../lib/utils';
 import { resolveProductCost, simulateBatch } from '../../lib/profit';
+import type { StoreSetup } from '../../lib/setup';
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { EMPTY_COSTS, totalCosts } from '../../components/domain/OperatingCostFields';
 import { ProfitSimulation, type SimulationProduct } from '../../components/domain/ProfitSimulation';
 import { QuotaBar } from '../../components/domain/QuotaBar';
+import { SetupChecklist } from '../../components/domain/SetupChecklist';
 import {
   Button,
   Dialog,
@@ -62,6 +64,7 @@ export function AdminBatchesPage() {
 
   const [batches, setBatches] = useState<BatchListItem[]>([]);
   const [products, setProducts] = useState<AdminProductRecord[]>([]);
+  const [setup, setSetup] = useState<StoreSetup | null>(null);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -87,10 +90,11 @@ export function AdminBatchesPage() {
   const loadData = useCallback(async () => {
     try {
       const [bRes, pRes] = await Promise.all([
-        apiFetch<{ batches: BatchListItem[] }>('/api/admin/batches'),
+        apiFetch<{ batches: BatchListItem[]; setup: StoreSetup }>('/api/admin/batches'),
         apiFetch<{ products: AdminProductRecord[] }>('/api/admin/products'),
       ]);
       setBatches(bRes.batches);
+      setSetup(bRes.setup);
       setProducts(pRes.products.filter((p) => p.is_active));
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memuat daftar PO.');
@@ -235,6 +239,8 @@ export function AdminBatchesPage() {
     ];
   });
 
+  // Tanpa rekening atau produk, PO tidak bisa dibuat; tampilkan yang kurang sebagai ganti formulir panjang.
+  const missingSetup = setup && !(setup.hasBankInfo && setup.hasProduct) ? setup : null;
   const risk = getOpenRisk(simulationProducts, totalCosts(costs), Number(maxQuota));
 
   return (
@@ -253,6 +259,13 @@ export function AdminBatchesPage() {
           <Skeleton className="h-32 w-full" />
           <Skeleton className="h-32 w-full" />
         </div>
+      ) : batches.length === 0 && missingSetup ? (
+        <section className="bg-white border border-stone-200 rounded-xl p-5" aria-labelledby="setup-title">
+          <h2 id="setup-title" className="text-base font-bold text-stone-900 mb-4">
+            Siapkan ini dulu sebelum membuat PO
+          </h2>
+          <SetupChecklist setup={missingSetup} />
+        </section>
       ) : batches.length === 0 ? (
         <EmptyState
           title="Belum ada PO"
@@ -314,9 +327,17 @@ export function AdminBatchesPage() {
         </div>
       )}
 
+      <Dialog
+        open={createOpen && missingSetup !== null}
+        onClose={() => setCreateOpen(false)}
+        title="Siapkan ini dulu sebelum membuat PO"
+      >
+        {missingSetup && <SetupChecklist setup={missingSetup} />}
+      </Dialog>
+
       {/* Create Batch Dialog */}
       <Dialog
-        open={createOpen}
+        open={createOpen && missingSetup === null}
         persistent
         onClose={() => setCreateOpen(false)}
         title="Buat PO Baru"
@@ -423,72 +444,66 @@ export function AdminBatchesPage() {
           {/* Products in Batch */}
           <div className="space-y-2 border-t border-stone-200 pt-4">
             <div className="text-xs font-bold text-stone-900">Pilih Produk &amp; Kuota per Produk</div>
-            {products.length === 0 ? (
-              <p className="text-xs text-amber-700">
-                Belum ada produk aktif. Tambahkan produk terlebih dahulu di menu Produk &amp; Resep.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {products.map((p) => {
-                  const sel = selectedProducts.find((s) => s.productId === p.id);
-                  return (
-                    <div
-                      key={p.id}
-                      className="p-3 rounded-lg border border-stone-200 flex flex-col sm:flex-row sm:items-center gap-3"
-                    >
-                      <label className="flex items-center gap-2.5 flex-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(sel)}
-                          onChange={() => toggleProduct(p.id)}
-                          className="w-4 h-4 accent-primary"
-                        />
-                        <span className="text-sm font-semibold text-stone-900">
-                          {p.name}{' '}
-                          <span className="font-mono text-xs text-stone-500">
-                            ({formatRupiah(p.price)}/{p.unit})
-                          </span>
+            <div className="space-y-2">
+              {products.map((p) => {
+                const sel = selectedProducts.find((s) => s.productId === p.id);
+                return (
+                  <div
+                    key={p.id}
+                    className="p-3 rounded-lg border border-stone-200 flex flex-col sm:flex-row sm:items-center gap-3"
+                  >
+                    <label className="flex items-center gap-2.5 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(sel)}
+                        onChange={() => toggleProduct(p.id)}
+                        className="w-4 h-4 accent-primary"
+                      />
+                      <span className="text-sm font-semibold text-stone-900">
+                        {p.name}{' '}
+                        <span className="font-mono text-xs text-stone-500">
+                          ({formatRupiah(p.price)}/{p.unit})
                         </span>
-                      </label>
-                      {sel && (
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="number"
-                            min={1}
-                            aria-label={`Kuota ${p.name}`}
-                            value={sel.quota}
-                            onChange={(e) =>
-                              setSelectedProducts((prev) =>
-                                prev.map((x) =>
-                                  x.productId === p.id ? { ...x, quota: Number(e.target.value) } : x,
-                                ),
-                              )
-                            }
-                            className="w-24 h-8 text-xs font-mono"
-                            placeholder="Kuota"
-                          />
-                          <Input
-                            type="number"
-                            min={0}
-                            aria-label={`Harga khusus ${p.name}`}
-                            value={sel.priceOverride}
-                            onChange={(e) =>
-                              setSelectedProducts((prev) =>
-                                prev.map((x) =>
-                                  x.productId === p.id ? { ...x, priceOverride: e.target.value } : x,
-                                ),
-                              )
-                            }
-                            className="w-32 h-8 text-xs font-mono"
-                            placeholder="Harga khusus"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                      </span>
+                    </label>
+                    {sel && (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          min={1}
+                          aria-label={`Kuota ${p.name}`}
+                          value={sel.quota}
+                          onChange={(e) =>
+                            setSelectedProducts((prev) =>
+                              prev.map((x) =>
+                                x.productId === p.id ? { ...x, quota: Number(e.target.value) } : x,
+                              ),
+                            )
+                          }
+                          className="w-24 h-8 text-xs font-mono"
+                          placeholder="Kuota"
+                        />
+                        <Input
+                          type="number"
+                          min={0}
+                          aria-label={`Harga khusus ${p.name}`}
+                          value={sel.priceOverride}
+                          onChange={(e) =>
+                            setSelectedProducts((prev) =>
+                              prev.map((x) =>
+                                x.productId === p.id ? { ...x, priceOverride: e.target.value } : x,
+                              ),
+                            )
+                          }
+                          className="w-32 h-8 text-xs font-mono"
+                          placeholder="Harga khusus"
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <ProfitSimulation
@@ -599,7 +614,7 @@ export function AdminBatchesPage() {
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
               Batal
             </Button>
-            <Button type="submit" disabled={saving || products.length === 0}>
+            <Button type="submit" disabled={saving}>
               {saving ? 'Menyimpan...' : risk && confirmRisk ? 'Tetap Buka PO' : 'Buka PO'}
             </Button>
           </div>
