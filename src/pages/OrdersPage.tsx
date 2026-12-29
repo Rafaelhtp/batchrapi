@@ -8,7 +8,7 @@ import {
   formatDateWIB,
   formatRupiah,
   formatTimeWIB,
-  ORDER_STATUS_META,
+  getOrderStatusMeta,
 } from '../lib/utils';
 import { useAuth } from '../context/AuthContext';
 import { PickupCodeModal } from '../components/domain/PickupCodeModal';
@@ -116,9 +116,9 @@ export function OrdersPage() {
       ) : (
         <div className="space-y-4">
           {filtered.map((order) => {
-            const statusMeta = ORDER_STATUS_META[order.status];
             const remaining = Math.max(0, order.total_amount - order.paid_amount);
-            const hasPendingPayment = order.payments?.some((p) => p.status === 'pending');
+            const hasPendingPayment = order.payments?.some((p) => p.status === 'pending') ?? false;
+            const statusMeta = getOrderStatusMeta(order.status, hasPendingPayment);
 
             return (
               <article
@@ -173,7 +173,7 @@ export function OrdersPage() {
                       </div>
                     </div>
 
-                    {(order.status === 'pending_payment' || order.status === 'dp_paid') && (
+                    {(order.status === 'pending_payment' || order.status === 'dp_paid') && !hasPendingPayment && (
                       <Link
                         to={`/orders/${order.id}`}
                         className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-sun text-stone-950 text-xs font-semibold hover:bg-sun-hover"

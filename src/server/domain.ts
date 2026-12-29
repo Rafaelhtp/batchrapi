@@ -648,6 +648,13 @@ export function expireUnpaidOrders(db: DB, now: Date = new Date()): number {
   return tx.immediate();
 }
 
+/** Menutup PO yang waktu tutupnya sudah lewat, supaya label, filter, dan jumlah "PO Buka" sesuai kenyataan. */
+export function closeEndedBatches(db: DB, now: Date = new Date()): number {
+  return db
+    .prepare(`UPDATE batches SET status = 'closed', closed_by_quota = 0 WHERE status = 'open' AND close_at <= ?`)
+    .run(now.toISOString()).changes;
+}
+
 export interface SubmitPaymentInput {
   type: 'dp' | 'settlement';
   amount?: number;
@@ -989,8 +996,9 @@ export function generateShoppingList(
   db: DB,
   adminUserId: number,
   batchId: number,
+  now: Date = new Date(),
 ): ShoppingListSnapshot {
-  const nowIso = new Date().toISOString();
+  const nowIso = now.toISOString();
 
   const tx = db.transaction((): ShoppingListSnapshot => {
     const batch = db

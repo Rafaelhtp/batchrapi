@@ -6,10 +6,10 @@ import { apiFetch, ApiError } from '../../lib/api';
 import type { AdminProductRecord, BatchListItem, OperatingCosts } from '../../lib/types';
 import {
   BATCH_STATUS_META,
+  defaultPoSchedule,
   formatDateTimeWIB,
   formatRupiah,
   fromLocalWIBToIso,
-  toLocalDateTimeInputValue,
 } from '../../lib/utils';
 import { resolveProductCost, simulateBatch } from '../../lib/profit';
 import { useAuth } from '../../context/AuthContext';
@@ -67,18 +67,12 @@ export function AdminBatchesPage() {
   const [saving, setSaving] = useState(false);
 
   // Create Batch form state
-  const now = Date.now();
+  const [schedule] = useState(() => defaultPoSchedule(new Date()));
   const [name, setName] = useState('');
-  const [openAt, setOpenAt] = useState(() => toLocalDateTimeInputValue(new Date(now).toISOString()));
-  const [closeAt, setCloseAt] = useState(() =>
-    toLocalDateTimeInputValue(new Date(now + 48 * 3600 * 1000).toISOString()),
-  );
-  const [pickupStart, setPickupStart] = useState(() =>
-    toLocalDateTimeInputValue(new Date(now + 64 * 3600 * 1000).toISOString()),
-  );
-  const [pickupEnd, setPickupEnd] = useState(() =>
-    toLocalDateTimeInputValue(new Date(now + 72 * 3600 * 1000).toISOString()),
-  );
+  const [openAt, setOpenAt] = useState(schedule.openAt);
+  const [closeAt, setCloseAt] = useState(schedule.closeAt);
+  const [pickupStart, setPickupStart] = useState(schedule.pickupStart);
+  const [pickupEnd, setPickupEnd] = useState(schedule.pickupEnd);
   const [maxQuota, setMaxQuota] = useState(40);
   const [dpPercentage, setDpPercentage] = useState(50);
   const [dpDeadlineHours, setDpDeadlineHours] = useState(24);
@@ -88,18 +82,7 @@ export function AdminBatchesPage() {
   const [confirmRisk, setConfirmRisk] = useState(false);
   const submitRowRef = useRef<HTMLDivElement>(null);
   const [selectedProducts, setSelectedProducts] = useState<BatchProductDraft[]>([]);
-  const [slots, setSlots] = useState<PickupSlotDraft[]>(() => [
-    {
-      startTime: toLocalDateTimeInputValue(new Date(now + 64 * 3600 * 1000).toISOString()),
-      endTime: toLocalDateTimeInputValue(new Date(now + 66 * 3600 * 1000).toISOString()),
-      capacity: 10,
-    },
-    {
-      startTime: toLocalDateTimeInputValue(new Date(now + 66 * 3600 * 1000).toISOString()),
-      endTime: toLocalDateTimeInputValue(new Date(now + 68 * 3600 * 1000).toISOString()),
-      capacity: 10,
-    },
-  ]);
+  const [slots, setSlots] = useState<PickupSlotDraft[]>(() => schedule.slots.map((s) => ({ ...s, capacity: 10 })));
 
   const loadData = useCallback(async () => {
     try {

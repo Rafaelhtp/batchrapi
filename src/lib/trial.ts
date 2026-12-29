@@ -17,8 +17,8 @@ export interface TrialStatus {
 export const TRIAL_STEPS = [
   { id: 'buat', name: 'Buat Open PO' },
   { id: 'terima', name: 'Terima pesanan' },
-  { id: 'bahan', name: 'Hitung bahan' },
   { id: 'bayar', name: 'Periksa pembayaran' },
+  { id: 'bahan', name: 'Hitung bahan' },
   { id: 'laba', name: 'Lihat laba' },
 ] as const;
 
@@ -31,8 +31,8 @@ export function finishedSteps(s: TrialStatus): Record<TrialStepId, boolean> {
   return {
     buat: s.batch !== null,
     terima: received,
-    bahan: s.hasShoppingList,
     bayar: received && s.pendingPayments === 0,
+    bahan: s.hasShoppingList,
     laba: false,
   };
 }

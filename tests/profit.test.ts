@@ -117,6 +117,14 @@ describe('Data di database', () => {
     expect(after.pendingItems).toBe(8);
   });
 
+  it('uang yang diterima dipisahkan dari total penjualan yang sebagian baru DP', () => {
+    const { db, batchId } = seeded();
+    const { current, receivedAmount } = getBatchBreakEven(db, batchId);
+    // Terjual 285.000 + 370.000 + 270.000 + 185.000; pesanan pertama baru membayar DP 142.500.
+    expect(current!.revenue).toBe(1110000);
+    expect(receivedAmount).toBe(967500);
+  });
+
   it('daftar belanja sama persis walau resep ditulis dalam kg', () => {
     const { db, batchId, ownerId } = seeded();
     const needs = () => generateShoppingList(db, ownerId, batchId).items.map((i) => [i.ingredientName, i.requiredQty]);

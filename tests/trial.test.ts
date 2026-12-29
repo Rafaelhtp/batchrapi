@@ -73,7 +73,7 @@ const createBatch = async (cookie: string, over: { maxQuota?: number; quota?: nu
 };
 
 describe('Mode coba', () => {
-  it('menjalankan alur penuh: PO, pesanan, bahan, pembayaran, lalu laba', async () => {
+  it('menjalankan alur penuh: PO, pesanan, pembayaran, bahan, lalu laba', async () => {
     const juri = await start();
     expect(currentStep(await status(juri))).toBe('buat');
 
@@ -82,17 +82,7 @@ describe('Mode coba', () => {
 
     expect((await call('POST', '/trial/orders', juri)).body).toEqual({ batchId: id, created: 5 });
     expect(await status(juri)).toMatchObject({ orders: 5, paidOrders: 2, pendingPayments: 3, samplesLoaded: true });
-    expect(currentStep(await status(juri))).toBe('bahan');
-
-    expect((await call('POST', `/admin/batches/${id}/shopping-list`, juri)).status).toBe(409);
-    await call('PATCH', `/admin/batches/${id}/status`, juri, { status: 'closed' });
-    const list = (await call('POST', `/admin/batches/${id}/shopping-list`, juri)).body.shoppingList;
-    const need = (rows: typeof list.items, name: string) => rows.find((i: { ingredientName: string }) => i.ingredientName === name);
-    // 6 dimsum yang sudah dibayar x 250 gram, stok 1.000 gram
-    expect(need(list.items, 'Paha Ayam Giling')).toMatchObject({ requiredQty: 1500, toBuyQty: 500, estimatedCost: 34000 });
     expect(currentStep(await status(juri))).toBe('bayar');
-    // Baru 6 dimsum dan 1 bolu yang dibayar: 6 x 11.800 + 53.720 - 180.000
-    expect((await status(juri)).profit).toBe(-55480);
 
     const { payments } = (await call('GET', '/admin/payments?status=pending', juri)).body;
     expect(payments).toHaveLength(3);
@@ -103,12 +93,30 @@ describe('Mode coba', () => {
       const decision = matches ? { decision: 'verified' } : { decision: 'rejected', note: 'Nominal kurang' };
       expect((await call('POST', `/admin/payments/${p.id}/verify`, juri, decision)).status).toBe(200);
     }
+    expect(currentStep(await status(juri))).toBe('bahan');
+
+    expect((await call('POST', `/admin/batches/${id}/shopping-list`, juri)).status).toBe(409);
+    await call('PATCH', `/admin/batches/${id}/status`, juri, { status: 'closed' });
+    const list = (await call('POST', `/admin/batches/${id}/shopping-list`, juri)).body.shoppingList;
+    const need = (rows: typeof list.items, name: string) => rows.find((i: { ingredientName: string }) => i.ingredientName === name);
+    // 11 dimsum yang sudah dibayar x 250 gram, stok 1.000 gram
+    expect(need(list.items, 'Paha Ayam Giling')).toMatchObject({ requiredQty: 2750, toBuyQty: 1750, estimatedCost: 119000 });
 
     const end = await status(juri);
     expect(currentStep(end)).toBe('laba');
-    // 11 dimsum dan 3 bolu: 11 x 11.800 + 3 x 53.720 - 180.000
-    expect(end).toMatchObject({ profit: 110960, soldItems: 14, pendingPayments: 0, unlistedOrders: 2 });
-    expect((await call('GET', `/admin/batches/${id}/shopping-list`, juri)).body.unlistedOrders).toBe(2);
+    // 11 dimsum dan 3 bolu: 11 x 11.800 + 3 x 53.720 - 180.000. Semua pesanan yang dibayar sudah masuk daftar belanja.
+    expect(end).toMatchObject({ profit: 110960, soldItems: 14, pendingPayments: 0, unlistedOrders: 0 });
+  });
+
+  it('pesanan yang dibayar setelah daftar belanja dibuat dilaporkan sampai bahannya dihitung ulang', async () => {
+    const juri = await start();
+    const id = await createBatch(juri);
+    await call('POST', '/trial/orders', juri);
+    await call('PATCH', `/admin/batches/${id}/status`, juri, { status: 'closed' });
+    await call('POST', `/admin/batches/${id}/shopping-list`, juri);
+    const { payments } = (await call('GET', '/admin/payments?status=pending', juri)).body;
+    await call('POST', `/admin/payments/${payments[0].id}/verify`, juri, { decision: 'verified' });
+    expect((await call('GET', `/admin/batches/${id}/shopping-list`, juri)).body.unlistedOrders).toBe(1);
     await call('POST', `/admin/batches/${id}/shopping-list`, juri);
     expect((await status(juri)).unlistedOrders).toBe(0);
   });

@@ -297,7 +297,7 @@ export function CheckoutPage() {
             <div className="flex items-start gap-2 text-xs text-stone-500 pt-1">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <span>
-                Dilindungi transaksi atomik &amp; idempotency key — kuota dan slot pickup tidak akan ganda meski klik berulang.
+                Kuota dan jam ambil langsung terkunci untuk Anda. Tombol yang tertekan dua kali tidak membuat pesanan ganda.
               </span>
             </div>
           </div>

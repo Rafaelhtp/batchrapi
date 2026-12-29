@@ -1,24 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
-import { cn } from '../../lib/utils';
-
-function formatDiff(diffMs: number): string {
-  if (diffMs <= 0) return 'PO Berakhir';
-  const totalSeconds = Math.floor(diffMs / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  const hh = String(hours).padStart(2, '0');
-  const mm = String(minutes).padStart(2, '0');
-  const ss = String(seconds).padStart(2, '0');
-
-  if (days > 0) {
-    return `${days}h ${hh}:${mm}:${ss}`;
-  }
-  return `${hh}:${mm}:${ss}`;
-}
+import { cn, formatCountdown } from '../../lib/utils';
 
 export function CountdownTimer({
   targetIso,
@@ -63,7 +45,7 @@ export function CountdownTimer({
       )}
     >
       <Clock className={cn('w-3.5 h-3.5 shrink-0', isUrgent ? 'text-warn' : 'text-stone-400')} />
-      <span>{isEnded ? 'PO Berakhir' : `Tutup dalam ${formatDiff(diffMs)}`}</span>
+      <span>{isEnded ? 'PO Berakhir' : `Tutup dalam ${formatCountdown(diffMs)}`}</span>
     </span>
   );
 }

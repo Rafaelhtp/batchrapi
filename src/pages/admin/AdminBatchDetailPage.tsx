@@ -10,7 +10,7 @@ import {
   formatDateWIB,
   formatRupiah,
   formatTimeWIB,
-  ORDER_STATUS_META,
+  getOrderStatusMeta,
 } from '../../lib/utils';
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { BreakEvenCard } from '../../components/domain/BreakEvenCard';
@@ -22,6 +22,7 @@ interface BatchOrderRow {
   id: number;
   code: string;
   status: OrderStatus;
+  has_pending_proof: number;
   total_amount: number;
   paid_amount: number;
   pickup_code: string;
@@ -326,7 +327,7 @@ export function AdminBatchDetailPage() {
                   </tr>
                 ) : (
                   orders.map((ord) => {
-                    const meta = ORDER_STATUS_META[ord.status];
+                    const meta = getOrderStatusMeta(ord.status, Boolean(ord.has_pending_proof));
                     return (
                       <tr key={ord.id} className="hover:bg-stone-50">
                         <td className="py-3 px-4 font-mono text-xs font-bold text-stone-900">
@@ -345,7 +346,7 @@ export function AdminBatchDetailPage() {
                         </td>
                         <td className="py-3 px-4">
                           <span className={`status-pill ${meta.textClass}`}>{meta.label}</span>
-                          {ord.status === 'pending_payment' && ord.payment_due_at && (
+                          {ord.status === 'pending_payment' && ord.payment_due_at && !ord.has_pending_proof && (
                             <div className="text-[11px] text-stone-500 whitespace-nowrap">
                               Batas {formatDateTimeWIB(ord.payment_due_at)}
                             </div>

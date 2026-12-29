@@ -72,12 +72,41 @@ export function formatTimeWIB(iso: string): string {
   );
 }
 
+/** Sisa waktu untuk hitung mundur, mis. "1 hari 11:19:23" atau "05:00:00". */
+export function formatCountdown(diffMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const clock = [Math.floor((totalSeconds % 86400) / 3600), Math.floor((totalSeconds % 3600) / 60), totalSeconds % 60]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+  return days > 0 ? `${days} hari ${clock}` : clock;
+}
+
 export function toLocalDateTimeInputValue(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   // Convert to Asia/Jakarta (+07:00) for datetime-local editing
   const jakarta = new Date(d.getTime() + 7 * 60 * 60 * 1000);
   return jakarta.toISOString().slice(0, 16);
+}
+
+/** Usulan jadwal untuk formulir PO baru: tutup lusa malam, lalu diambil keesokan harinya. Format input datetime-local, WIB. */
+export function defaultPoSchedule(now: Date) {
+  const openAt = toLocalDateTimeInputValue(now.toISOString());
+  const at = (days: number, hour: number) => {
+    const date = toLocalDateTimeInputValue(new Date(now.getTime() + days * 86400_000).toISOString()).slice(0, 10);
+    return `${date}T${String(hour).padStart(2, '0')}:00`;
+  };
+  return {
+    openAt,
+    closeAt: at(2, 21),
+    pickupStart: at(3, 10),
+    pickupEnd: at(3, 18),
+    slots: [
+      { startTime: at(3, 10), endTime: at(3, 12) },
+      { startTime: at(3, 12), endTime: at(3, 14) },
+    ],
+  };
 }
 
 export function fromLocalWIBToIso(localInput: string): string {
@@ -162,5 +191,10 @@ export const PAYMENT_STATUS_META: Record<PaymentStatus, { label: string; textCla
   verified: { label: 'Terverifikasi', textClass: 'text-emerald-700' },
   rejected: { label: 'Ditolak', textClass: 'text-red-700' },
 };
+
+/** Label status pesanan. Pesanan yang buktinya sudah dikirim tidak lagi disebut menunggu pembayaran. */
+export function getOrderStatusMeta(status: OrderStatus, hasPendingProof: boolean) {
+  return status === 'pending_payment' && hasPendingProof ? PAYMENT_STATUS_META.pending : ORDER_STATUS_META[status];
+}
 
 export const HERO_IMAGE_URL = '/src/assets/images/hero_kuliner_umkm_1798212769682.jpg';

@@ -322,4 +322,45 @@ describe('API pesanan WhatsApp dan batas waktu', () => {
     expect((await call('PATCH', url, sari, { status: 'cancelled' })).status).toBe(409);
     expect((await call('PATCH', url, sari, { status: 'picked_up' })).status).toBe(409);
   });
+
+  it('pesanan yang baru DP tidak bisa ditandai sudah diambil', async () => {
+    const sari = await login('sari@takar.test');
+    const { orderId } = waOrder({ received: 'dp' });
+    const url = `/admin/orders/${orderId}/status`;
+    const res = await call('PATCH', url, sari, { status: 'picked_up' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('belum lunas');
+    expect(order(orderId).status).toBe('dp_paid');
+
+    recordPayment(db, sariId, orderId, 'full');
+    expect((await call('PATCH', url, sari, { status: 'picked_up' })).status).toBe(200);
+    expect(order(orderId).status).toBe('picked_up');
+  });
+
+  it('PO yang lewat waktu tutupnya langsung berstatus ditutup dan tidak bisa dibuka lagi', async () => {
+    const sari = await login('sari@takar.test');
+    const openCount = async () =>
+      (await call('GET', '/stores')).body.stores.find((s: any) => s.slug === 'dapur-bu-sari').open_batch_count;
+    expect(await openCount()).toBe(1);
+    db.prepare('UPDATE batches SET close_at = ? WHERE id = ?').run(later(-1).toISOString(), batchId);
+    expect((await call('GET', `/batches/${batchId}`)).body.batch.status).toBe('closed');
+    expect(await openCount()).toBe(0);
+
+    const reopen = await call('PATCH', `/admin/batches/${batchId}/status`, sari, { status: 'open' });
+    expect(reopen.status).toBe(409);
+    expect(batchStatus()).toBe('closed');
+  });
+
+  it('halaman penjual tahu pesanan mana yang buktinya menunggu dicek', async () => {
+    const sari = await login('sari@takar.test');
+    const waiting = appOrder().orderId;
+    const unpaid = appOrder().orderId;
+    submitPayment(db, andiId, waiting, { type: 'dp', proofUrl: '/uploads/bukti.jpg' });
+    for (const url of [`/admin/batches/${batchId}`, '/admin/dashboard']) {
+      const { orders } = (await call('GET', url, sari)).body;
+      const flag = (id: number) => orders.find((o: any) => o.id === id).has_pending_proof;
+      expect(flag(waiting)).toBe(1);
+      expect(flag(unpaid)).toBe(0);
+    }
+  });
 });

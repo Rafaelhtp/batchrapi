@@ -17,6 +17,9 @@ async function startServer() {
   const db = getDb();
   seedDatabase(db);
 
+  // Di hosting, alamat pengunjung diteruskan oleh satu proxy. Tanpa ini semua pengunjung tampak beralamat sama
+  // dan berbagi batas percobaan login.
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '8mb' }));
 
   // Serve uploaded payment proofs & product images safely with path confinement
