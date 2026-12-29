@@ -139,6 +139,7 @@ describe('Data di database', () => {
   it('migrasi memindahkan biaya versi sebelumnya dan aman dijalankan berulang', () => {
     const db = new Database(':memory:');
     db.exec(`
+      CREATE TABLE stores (id INTEGER PRIMARY KEY);
       CREATE TABLE ingredients (id INTEGER PRIMARY KEY, name TEXT);
       CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT);
       CREATE TABLE batches (id INTEGER PRIMARY KEY, name TEXT, fixed_cost INTEGER NOT NULL DEFAULT 0);

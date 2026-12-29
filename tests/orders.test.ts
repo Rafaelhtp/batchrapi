@@ -212,6 +212,7 @@ describe('Batas waktu DP', () => {
   it('migrasi tidak memberi batas waktu pada pesanan lama', () => {
     const old = new Database(':memory:');
     old.exec(`
+      CREATE TABLE stores (id INTEGER PRIMARY KEY);
       CREATE TABLE ingredients (id INTEGER PRIMARY KEY);
       CREATE TABLE products (id INTEGER PRIMARY KEY);
       CREATE TABLE batches (id INTEGER PRIMARY KEY);

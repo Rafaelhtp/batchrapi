@@ -98,20 +98,21 @@ export function LandingPage() {
               Pilih PO dari dapur UMKM, amankan kuota dengan DP, lalu ambil pada jam yang Anda tentukan.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="#katalog-po"
+              <Link
+                to="/coba"
                 className="inline-flex items-center gap-2 h-12 px-6 rounded-full bg-primary text-white text-sm font-semibold hover:bg-primary-hover transition-colors"
               >
-                Lihat Open PO
+                Coba Jadi Penjual
                 <ArrowRight className="w-4 h-4" />
-              </a>
-              <Link
-                to="/register"
+              </Link>
+              <a
+                href="#katalog-po"
                 className="inline-flex items-center h-12 px-6 rounded-full bg-sun text-stone-950 text-sm font-semibold hover:bg-sun-hover transition-colors"
               >
-                Daftarkan Dapur UMKM
-              </Link>
+                Lihat Open PO
+              </a>
             </div>
+            <p className="text-sm text-stone-600">Dapur contohnya langsung terbuka, tanpa mendaftar.</p>
           </div>
 
           <HeroPhoto batches={heroBatches} />

@@ -109,6 +109,21 @@ npm run build
 
 ---
 
+## Mode Coba (untuk juri)
+
+Buka **`/coba`**. Server membuat dapur contoh milik pengunjung itu saja (produk, resep, dan stok bahan sudah terisi), lalu langsung masuk tanpa pendaftaran. Panduan di bawah layar mengikuti lima langkah:
+
+1. **Buat Open PO**: formulir sudah terisi contoh, lengkap dengan perkiraan laba sebelum PO dibuka.
+2. **Terima pesanan**: lima pesanan contoh masuk dari halaman PO dan WhatsApp. Bisa juga memesan sendiri sebagai pembeli.
+3. **Hitung bahan**: PO ditutup, lalu daftar belanja dihitung dari resep, pesanan yang sudah dibayar, dan stok.
+4. **Periksa pembayaran**: tiga bukti transfer menunggu, salah satunya sengaja kurang bayar.
+5. **Lihat laba**: laba bersih dari pesanan yang pembayarannya sudah diterima.
+
+- Pesanan contoh memakai fungsi checkout dan pembayaran yang sama dengan toko sungguhan (`src/server/trial.ts`), jadi kuota, slot, DP, dan daftar belanjanya nyata.
+- Toko coba ditandai `stores.is_trial`, tidak tampil di katalog publik, dan dihapus setelah 7 hari atau saat jumlahnya melewati 200.
+
+---
+
 ## Kredensial Akun Demo
 
 Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login cepat 1-klik di halaman `/login`):

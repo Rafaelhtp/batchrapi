@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { PaymentRecord } from '../../lib/types';
+import type { OrderStatus, PaymentRecord } from '../../lib/types';
 import {
   formatDateTimeWIB,
   formatRupiah,
+  ORDER_STATUS_META,
   PAYMENT_STATUS_META,
 } from '../../lib/utils';
 import { useAuth } from '../../context/AuthContext';
@@ -46,12 +47,12 @@ export function AdminPaymentsPage() {
   const handleApprove = async (payment: PaymentRecord) => {
     setProcessingId(payment.id);
     try {
-      const res = await apiFetch<{ orderStatus: string }>(`/api/admin/payments/${payment.id}/verify`, {
+      const res = await apiFetch<{ orderStatus: OrderStatus }>(`/api/admin/payments/${payment.id}/verify`, {
         method: 'POST',
         body: JSON.stringify({ decision: 'verified', note: 'Mutasi rekening terverifikasi' }),
       });
       toast.success(
-        `Pembayaran ${payment.order_code} disetujui. Status order: ${res.orderStatus.toUpperCase()}.`,
+        `Pembayaran ${payment.order_code} disetujui. Status pesanan: ${ORDER_STATUS_META[res.orderStatus].label}.`,
       );
       await loadPayments();
       void refreshNotifications();

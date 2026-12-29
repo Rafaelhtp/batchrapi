@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAuth } from '../context/AuthContext';
@@ -125,6 +126,19 @@ export function LoginPage() {
           </Link>
         </p>
       </form>
+
+      <Link
+        to="/coba"
+        className="group flex items-center justify-between gap-4 bg-white border border-stone-200 rounded-xl p-5 hover:border-primary transition-colors"
+      >
+        <span>
+          <span className="block text-sm font-bold text-stone-900 group-hover:text-primary">Coba tanpa akun</span>
+          <span className="block text-xs text-stone-600 mt-0.5">
+            Jalankan satu PO di dapur contoh, dari membuka PO sampai melihat labanya.
+          </span>
+        </span>
+        <ArrowRight className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+      </Link>
 
       {/* Quick Demo Accounts */}
       <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">

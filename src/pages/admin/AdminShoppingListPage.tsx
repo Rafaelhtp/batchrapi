@@ -15,6 +15,7 @@ export function AdminShoppingListPage() {
   const [activeOrderCount, setActiveOrderCount] = useState(0);
   const [shoppingList, setShoppingList] = useState<ShoppingListRecord | null>(null);
   const [gaps, setGaps] = useState<ShoppingListGap[]>([]);
+  const [unlistedOrders, setUnlistedOrders] = useState(0);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
 
@@ -26,11 +27,13 @@ export function AdminShoppingListPage() {
         activeOrderCount: number;
         shoppingList: ShoppingListRecord | null;
         gaps: ShoppingListGap[];
+        unlistedOrders: number;
       }>(`/api/admin/batches/${id}/shopping-list`);
       setBatch(res.batch);
       setActiveOrderCount(res.activeOrderCount);
       setShoppingList(res.shoppingList);
       setGaps(res.gaps);
+      setUnlistedOrders(res.unlistedOrders);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memuat daftar belanja.');
     } finally {
@@ -94,6 +97,16 @@ export function AdminShoppingListPage() {
           Kembali ke Detail PO
         </Link>
       </div>
+
+      {unlistedOrders > 0 && (
+        <div role="alert" className="flex gap-2.5 p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-900">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div className="text-xs">
+            <div className="text-sm font-bold">{unlistedOrders} pesanan belum masuk daftar ini</div>
+            <p className="mt-0.5">Pembayarannya baru diterima setelah daftar dibuat. Klik Hitung Ulang sebelum belanja.</p>
+          </div>
+        </div>
+      )}
 
       {gaps.length > 0 && (
         <div role="alert" className="flex gap-2.5 p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-900">

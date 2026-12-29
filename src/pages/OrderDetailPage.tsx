@@ -199,7 +199,8 @@ export function OrderDetailPage() {
             </div>
             {isWhatsApp && (
               <p className="text-xs text-stone-600 mt-1">
-                Pesanan WhatsApp dari <strong>{order.buyer_name}</strong> ({order.buyer_phone})
+                Pesanan WhatsApp dari <strong>{order.buyer_name}</strong>
+                {order.buyer_phone && ` (${order.buyer_phone})`}
               </p>
             )}
             <h1 className="font-display text-2xl sm:text-3xl text-stone-950 mt-1">

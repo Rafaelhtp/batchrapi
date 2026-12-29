@@ -86,6 +86,8 @@ export interface AuthUser {
   storeId: number | null;
   storeSlug: string | null;
   storeName: string | null;
+  /** Pemilik dapur contoh dari mode coba */
+  isTrial: boolean;
 }
 
 export interface AuthedRequest extends Request {
@@ -96,7 +98,7 @@ export function loadUserById(db: DB, userId: number): AuthUser | null {
   const row = db
     .prepare(
       `SELECT u.id, u.email, u.name, u.role, u.phone,
-              s.id as store_id, s.slug as store_slug, s.name as store_name
+              s.id as store_id, s.slug as store_slug, s.name as store_name, s.is_trial
        FROM users u
        LEFT JOIN stores s ON s.owner_id = u.id
        WHERE u.id = ?
@@ -112,6 +114,7 @@ export function loadUserById(db: DB, userId: number): AuthUser | null {
         store_id: number | null;
         store_slug: string | null;
         store_name: string | null;
+        is_trial: number | null;
       }
     | undefined;
 
@@ -125,6 +128,7 @@ export function loadUserById(db: DB, userId: number): AuthUser | null {
     storeId: row.store_id ?? null,
     storeSlug: row.store_slug ?? null,
     storeName: row.store_name ?? null,
+    isTrial: row.is_trial === 1,
   };
 }
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
@@ -58,6 +58,7 @@ function getOpenRisk(items: SimulationProduct[], operatingCost: number, maxQuota
 export function AdminBatchesPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [batches, setBatches] = useState<BatchListItem[]>([]);
   const [products, setProducts] = useState<AdminProductRecord[]>([]);
@@ -138,6 +139,10 @@ export function AdminBatchesPage() {
     };
     setCosts(lastCosts);
     setCostsPrefilled(totalCosts(lastCosts) > 0);
+    if (user?.isTrial && !last) {
+      setName('Open PO Akhir Pekan');
+      setCosts({ utilities: 50000, labor: 100000, other: 30000 });
+    }
     setConfirmRisk(false);
     setMaxQuota(40);
     setDpPercentage(50);
@@ -147,6 +152,14 @@ export function AdminBatchesPage() {
     );
     setCreateOpen(true);
   };
+
+  // Tautan ?buat=1 langsung membuka formulir PO
+  const formRequested = searchParams.has('buat');
+  useEffect(() => {
+    if (loading || !formRequested) return;
+    setSearchParams({}, { replace: true });
+    openCreateModal();
+  }, [loading, formRequested]);
 
   const toggleProduct = (productId: number) => {
     setSelectedProducts((prev) => {

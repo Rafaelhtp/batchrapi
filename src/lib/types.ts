@@ -22,6 +22,8 @@ export interface AuthUser {
   storeId: number | null;
   storeSlug: string | null;
   storeName: string | null;
+  /** Pemilik dapur contoh dari mode coba */
+  isTrial: boolean;
 }
 
 export interface StoreSummary {

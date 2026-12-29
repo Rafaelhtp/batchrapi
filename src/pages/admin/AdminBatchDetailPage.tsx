@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Calculator, MessageCircle, ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
@@ -59,6 +59,7 @@ const STATUS_CONFIRM: Record<BatchStatus, { title: string; detail: string; actio
 export function AdminBatchDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { key: visitKey, hash } = useLocation();
 
   const [batch, setBatch] = useState<BatchListItem | null>(null);
   const [products, setProducts] = useState<BatchProductItem[]>([]);
@@ -96,9 +97,16 @@ export function AdminBatchDetailPage() {
     }
   }, [id]);
 
+  // visitKey: muat ulang juga saat tautan ke halaman ini diklik lagi
   useEffect(() => {
     void loadDetail();
-  }, [loadDetail]);
+  }, [loadDetail, visitKey]);
+
+  // Tautan #laba dan #pesanan dari panduan mode coba; bagiannya baru ada setelah data dimuat
+  const loaded = batch !== null;
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [hash, visitKey, loaded]);
 
   const handleStatusChange = async (newStatus: BatchStatus) => {
     if (!batch) return;
@@ -233,7 +241,7 @@ export function AdminBatchDetailPage() {
       {breakEven && <BreakEvenCard batchId={batch.id} data={breakEven} onChange={setBreakEven} />}
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div id="pesanan" className="scroll-mt-20 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 p-1 bg-white rounded-full border border-stone-200">
           {(
             [

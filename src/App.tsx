@@ -17,6 +17,8 @@ import { AdminShoppingListPage } from './pages/admin/AdminShoppingListPage';
 import { AdminPaymentsPage } from './pages/admin/AdminPaymentsPage';
 import { AdminPickupPage } from './pages/admin/AdminPickupPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
+import { TrialPage } from './pages/TrialPage';
+import { TrialGuide } from './components/domain/TrialGuide';
 import { AdminIngredientsPage } from './pages/admin/AdminIngredientsPage';
 
 function Footer() {
@@ -58,6 +60,7 @@ export default function App() {
                 <Route path="/checkout/:batchId" element={<CheckoutPage />} />
                 <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/orders/:id" element={<OrderDetailPage />} />
+                <Route path="/coba" element={<TrialPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
 
@@ -76,6 +79,7 @@ export default function App() {
               </Routes>
             </div>
             <Footer />
+            <TrialGuide />
             <Toaster position="top-right" richColors closeButton />
           </div>
         </CartProvider>

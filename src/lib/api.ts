@@ -10,6 +10,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Dikirim ke window setiap kali data di server berhasil diubah. */
+export const DATA_CHANGED_EVENT = 'batchrapi:data-changed';
+
 // Sesi login dikirim otomatis oleh browser lewat cookie httpOnly.
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
@@ -34,6 +37,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     throw new ApiError(msg, res.status, code);
   }
 
+  if (options.method && options.method !== 'GET') window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
   return data as T;
 }
 

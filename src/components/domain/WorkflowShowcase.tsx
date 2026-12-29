@@ -267,13 +267,18 @@ export function WorkflowShowcase() {
               'Siap buka PO yang sungguhan?'
             )}
           </p>
-          <Link
-            to="/register"
-            className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-full bg-sun text-stone-950 text-sm font-semibold hover:bg-sun-hover transition-colors whitespace-nowrap shrink-0"
-          >
-            Daftarkan Dapur UMKM
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="flex flex-col items-stretch gap-2 shrink-0 text-center">
+            <Link
+              to="/coba"
+              className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-full bg-sun text-stone-950 text-sm font-semibold hover:bg-sun-hover transition-colors whitespace-nowrap"
+            >
+              Jalankan di Aplikasinya
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link to="/register" className="py-1.5 text-sm font-semibold text-leaf-100 hover:text-white">
+              Daftarkan dapur sendiri
+            </Link>
+          </div>
         </div>
       </div>
     </section>

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { Router, type Response } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import type { ZodError } from 'zod';
 import type { DB } from '../db/connection.ts';
 import {
@@ -15,6 +15,14 @@ import {
 } from './auth.ts';
 import { unitCostFromPack } from '../lib/profit.ts';
 import { getBatchBreakEven } from './breakEven.ts';
+import {
+  addSampleOrders,
+  countOrdersPaidAfter,
+  getTrialStatus,
+  isTrialStore,
+  renderSampleProof,
+  startTrial,
+} from './trial.ts';
 import {
   atomicCheckout,
   cancelOrder,
@@ -247,6 +255,59 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     res.json({ ok: true });
   });
 
+  // ==================== MODE COBA ====================
+  // Membuat dapur contoh milik pengunjung ini saja, lalu langsung masuk ke dalamnya.
+  router.post('/trial/start', optionalAuth, (req: AuthedRequest, res) => {
+    try {
+      const current = req.authUser?.storeId ?? null;
+      const ownerId = startTrial(db, isTrialStore(db, current) ? current : null);
+      const user = loadUserById(db, ownerId)!;
+      startSession(req, res, user);
+      res.status(201).json({ user });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  const requireTrial = (req: AuthedRequest, res: Response, next: NextFunction) => {
+    requireAdmin(req, res, () => {
+      if (!req.authUser!.isTrial) {
+        res.status(403).json({ error: 'Hanya tersedia di mode coba.' });
+        return;
+      }
+      next();
+    });
+  };
+
+  router.get('/trial/status', requireTrial, (req: AuthedRequest, res) => {
+    try {
+      res.json({ status: getTrialStatus(db, req.authUser!.storeId!) });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  router.post('/trial/orders', requireTrial, (req: AuthedRequest, res) => {
+    try {
+      res.status(201).json(addSampleOrders(db, req.authUser!.storeId!));
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  router.get('/trial/proofs/:orderId', requireTrial, (req: AuthedRequest, res) => {
+    const svg = renderSampleProof(db, req.authUser!.storeId!, Number(req.params.orderId));
+    if (!svg) {
+      res.status(404).json({ error: 'Bukti transfer tidak ditemukan.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(svg);
+  });
+
   // ==================== SAFE IMAGE UPLOAD ====================
   router.post('/uploads', requireAuth, (req: AuthedRequest, res) => {
     const parsed = uploadImageSchema.safeParse(req.body);
@@ -298,7 +359,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
                   (SELECT COUNT(*) FROM batches b WHERE b.store_id = s.id AND b.status = 'open') as open_batch_count,
                   (SELECT COUNT(*) FROM products p WHERE p.store_id = s.id AND p.is_active = 1) as product_count
            FROM stores s
-           WHERE (? = '' OR LOWER(s.city) = LOWER(?))
+           WHERE s.is_trial = 0
+             AND (? = '' OR LOWER(s.city) = LOWER(?))
            ORDER BY open_batch_count DESC, s.name ASC`,
         )
         .all(city, city);
@@ -374,7 +436,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
                   s.name as store_name, s.slug as store_slug, s.city as store_city, s.whatsapp as store_whatsapp
            FROM batches b
            JOIN stores s ON s.id = b.store_id
-           WHERE (? = '' OR LOWER(s.city) = LOWER(?))
+           WHERE s.is_trial = 0
+             AND (? = '' OR LOWER(s.city) = LOWER(?))
              AND (? = '' OR b.status = ?)
              AND (? = '' OR LOWER(b.name) LIKE '%' || LOWER(?) || '%' OR LOWER(s.name) LIKE '%' || LOWER(?) || '%')
            ORDER BY CASE b.status WHEN 'open' THEN 1 WHEN 'closed' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, b.close_at ASC`,
@@ -396,7 +459,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       });
 
       const cities = db
-        .prepare('SELECT DISTINCT city FROM stores ORDER BY city ASC')
+        .prepare('SELECT DISTINCT city FROM stores WHERE is_trial = 0 ORDER BY city ASC')
         .all() as Array<{ city: string }>;
 
       res.json({ batches: enriched, cities: cities.map((c) => c.city) });
@@ -1397,6 +1460,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         activeOrderCount,
         shoppingList: latest ? { ...latest, items } : null,
         historyCount: lists.length,
+        unlistedOrders: latest ? countOrdersPaidAfter(db, batchId, latest.generated_at) : 0,
         gaps: getShoppingListGaps(db, batchId),
       });
     } catch (err) {

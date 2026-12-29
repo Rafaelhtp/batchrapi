@@ -17,6 +17,8 @@ interface AuthContextValue {
     storeName?: string;
     storeCity?: string;
   }) => Promise<AuthUser>;
+  /** Membuat dapur contoh baru dan masuk ke dalamnya; dapur contoh sebelumnya dihapus. */
+  startTrial: () => Promise<void>;
   logout: () => void;
   refreshNotifications: () => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -84,6 +86,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const startTrial = useCallback(async () => {
+    const res = await apiFetch<{ user: AuthUser }>('/api/trial/start', { method: 'POST' });
+    setUser(res.user);
+  }, []);
+
   const logout = useCallback(() => {
     void apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {
       toast.error('Gagal keluar. Periksa koneksi, lalu coba lagi.');
@@ -122,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unreadCount,
         login,
         register,
+        startTrial,
         logout,
         refreshNotifications,
         markAllNotificationsRead,
