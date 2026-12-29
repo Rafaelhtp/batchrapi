@@ -4,7 +4,6 @@ import { Bell, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { formatDateTimeWIB } from '../../lib/utils';
-import { LogoMark } from './LogoMark';
 
 export function Navbar() {
   const { user, notifications, unreadCount, logout, markAllNotificationsRead } = useAuth();
@@ -47,7 +46,7 @@ export function Navbar() {
           to="/"
           className="inline-flex items-center gap-2 text-xl font-extrabold tracking-wide text-forest whitespace-nowrap shrink-0"
         >
-          <LogoMark className="w-10 h-10" />
+          <img src="/logo-simbol.png" alt="" width={156} height={176} className="h-11 w-auto" />
           TAKAR
         </Link>
 

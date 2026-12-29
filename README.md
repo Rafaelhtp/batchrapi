@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo-takar.svg" alt="Logo TAKAR, Culinary Business Management System" width="280" />
+  <img src="docs/logo-takar-readme.png" alt="Logo TAKAR, Culinary Business Management System" width="280" />
 </p>
 
 # TAKAR — Culinary Business Management System
