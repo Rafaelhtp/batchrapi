@@ -63,7 +63,7 @@ export function BreakEvenCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
-            <TrendingUp className="w-3.5 h-3.5 text-[#F97316]" />
+            <TrendingUp className="w-3.5 h-3.5 text-warn" />
             Anti-Boncos
           </div>
           <h2
@@ -116,12 +116,12 @@ export function BreakEvenCard({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={data.percent}
-            className="h-2.5 bg-stone-100 rounded-full overflow-hidden"
+            className={cn('h-2.5 rounded-full overflow-hidden', data.reached ? 'bg-emerald-100' : 'bg-warn/20')}
           >
             <div
               className={cn(
                 'h-full rounded-full transition-all',
-                data.reached ? 'bg-emerald-600' : 'bg-[#F97316]',
+                data.reached ? 'bg-emerald-600' : 'bg-warn',
               )}
               style={{ width: `${data.percent}%` }}
             />

@@ -52,7 +52,7 @@ export function OrderStatusTimeline({
               isDone
                 ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
                 : isActive
-                  ? 'bg-sky-50 border-[#0EA5E9] text-sky-950'
+                  ? 'bg-leaf-50 border-primary text-leaf-950'
                   : 'bg-white border-stone-200 text-stone-400',
             )}
           >
@@ -62,7 +62,7 @@ export function OrderStatusTimeline({
                 isDone
                   ? 'bg-emerald-600 text-white'
                   : isActive
-                    ? 'bg-[#0EA5E9] text-white'
+                    ? 'bg-primary text-white'
                     : 'bg-stone-100 text-stone-500',
               )}
             >

@@ -118,7 +118,7 @@ export function WhatsAppOrderDialog({
               href={created.waLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold rounded-lg bg-[#0EA5E9] text-white hover:bg-[#0284C7]"
+              className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold rounded-full bg-primary text-white hover:bg-primary-hover"
             >
               <MessageCircle className="w-4 h-4" />
               Kirim ke WhatsApp

@@ -133,7 +133,7 @@ export function QuickAddIngredient({
       role="group"
       aria-label="Tambah bahan baru"
       onKeyDown={handleKeyDown}
-      className="p-3 rounded-lg border border-sky-200 bg-sky-50/50 space-y-3"
+      className="p-3 rounded-lg border border-leaf-200 bg-leaf-50/50 space-y-3"
     >
       <div>
         <Label htmlFor="qi-name">Nama bahan baru</Label>

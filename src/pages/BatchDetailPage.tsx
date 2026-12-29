@@ -148,21 +148,21 @@ export function BatchDetailPage() {
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-500">
           <Link
             to={`/stores/${batch.store_slug}`}
-            className="font-semibold text-stone-800 hover:text-[#0EA5E9]"
+            className="font-semibold text-stone-800 hover:text-primary"
           >
             {batch.store_name}
           </Link>
           <span aria-hidden="true">·</span>
           <span>{batch.store_city}</span>
           <span aria-hidden="true">·</span>
-          <span className={`font-semibold ${statusMeta.textClass}`}>{statusMeta.label}</span>
+          <span className={`status-pill ${statusMeta.textClass}`}>{statusMeta.label}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">Minimal DP {batch.dp_percentage}%</span>
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="space-y-2 max-w-3xl">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-950">{batch.name}</h1>
+            <h1 className="font-display text-3xl sm:text-4xl leading-tight text-stone-950">{batch.name}</h1>
             {batch.notes && <p className="text-sm text-stone-600 leading-relaxed">{batch.notes}</p>}
           </div>
           <div className="shrink-0 lg:text-right space-y-1">
@@ -240,7 +240,7 @@ export function BatchDetailPage() {
                               type="button"
                               aria-label={`Kurangi ${bp.name}`}
                               onClick={() => handleStep(bp, -1)}
-                              className="w-8 h-8 rounded-md bg-white border border-stone-200 flex items-center justify-center text-stone-700 hover:bg-stone-100"
+                              className="w-9 h-9 rounded-full bg-white border border-stone-200 flex items-center justify-center text-stone-700 hover:bg-stone-100"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
@@ -251,7 +251,7 @@ export function BatchDetailPage() {
                               type="button"
                               aria-label={`Tambah ${bp.name}`}
                               onClick={() => handleStep(bp, 1)}
-                              className="w-8 h-8 rounded-md bg-[#0EA5E9] text-white flex items-center justify-center hover:bg-[#0284C7]"
+                              className="w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center hover:bg-primary-hover"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>

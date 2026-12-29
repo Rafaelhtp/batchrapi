@@ -10,8 +10,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', type = 'button', ...props }, ref) => {
     const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-      primary: 'bg-[#0EA5E9] text-white hover:bg-[#0284C7] border border-transparent',
-      accent: 'bg-[#F97316] text-white hover:bg-[#EA580C] border border-transparent',
+      primary: 'bg-primary text-white hover:bg-primary-hover border border-transparent',
+      accent: 'bg-sun text-stone-950 hover:bg-sun-hover border border-transparent',
       secondary: 'bg-stone-900 text-white hover:bg-stone-800 border border-transparent',
       outline: 'bg-white text-stone-800 hover:bg-stone-50 border border-stone-300',
       ghost: 'bg-transparent text-stone-700 hover:bg-stone-100 border border-transparent',
@@ -19,9 +19,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     };
 
     const sizes: Record<NonNullable<ButtonProps['size']>, string> = {
-      sm: 'h-9 px-3.5 text-xs font-semibold rounded-lg',
-      md: 'h-10 px-4 text-sm font-semibold rounded-lg',
-      lg: 'h-11 px-5 text-sm font-semibold rounded-lg',
+      sm: 'h-9 px-3.5 text-xs font-semibold rounded-full',
+      md: 'h-10 px-5 text-sm font-semibold rounded-full',
+      lg: 'h-12 px-6 text-sm font-semibold rounded-full',
     };
 
     return (
@@ -60,7 +60,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       ref={ref}
       className={cn(
-        'w-full h-10 px-3 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-[#0EA5E9] focus:ring-2 focus:ring-sky-500/20 disabled:bg-stone-100 disabled:text-stone-500 transition-colors',
+        'w-full h-10 px-3 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-leaf-500/25 disabled:bg-stone-100 disabled:text-stone-500 transition-colors',
         className,
       )}
       {...props}
@@ -76,7 +76,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'w-full min-h-[84px] p-3 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-[#0EA5E9] focus:ring-2 focus:ring-sky-500/20 disabled:bg-stone-100 transition-colors',
+      'w-full min-h-[84px] p-3 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-leaf-500/25 disabled:bg-stone-100 transition-colors',
       className,
     )}
     {...props}
@@ -91,7 +91,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'w-full h-10 px-3 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-none focus:border-[#0EA5E9] focus:ring-2 focus:ring-sky-500/20 disabled:bg-stone-100 transition-colors',
+      'w-full h-10 px-3 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-leaf-500/25 disabled:bg-stone-100 transition-colors',
       className,
     )}
     {...props}
@@ -161,7 +161,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/50 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest/50 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
@@ -169,12 +169,12 @@ export function Dialog({
     >
       <div
         className={cn(
-          'w-full bg-white border border-stone-200 rounded-xl shadow-lg max-h-[90vh] flex flex-col overflow-hidden',
+          'w-full bg-white border border-stone-200 rounded-2xl shadow-xl max-h-[90vh] flex flex-col overflow-hidden',
           maxWidth,
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-stone-200">
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-stone-100">
           <div>
             <h2 id="dialog-title" className="text-base font-bold text-stone-900">
               {title}
@@ -185,7 +185,7 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label="Tutup dialog"
-            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors"
+            className="p-1.5 rounded-full text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

@@ -1,15 +1,50 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, MapPin, Search } from 'lucide-react';
+import { ArrowRight, Clock, MapPin, PackageCheck, Search, ShoppingBasket, Wallet } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type { BatchListItem, StoreSummary } from '../lib/types';
-import { HERO_IMAGE_URL } from '../lib/utils';
 import { BatchCard } from '../components/domain/BatchCard';
 import { FoodImage } from '../components/domain/FoodImage';
+import { HeroPhoto } from '../components/domain/HeroPhoto';
+import { LandingFaq } from '../components/domain/LandingFaq';
+import { WorkflowShowcase } from '../components/domain/WorkflowShowcase';
 import { EmptyState, Input, Skeleton } from '../components/ui/primitives';
+
+const HERO_FEATURES = [
+  {
+    icon: PackageCheck,
+    href: '#langkah-terima',
+    title: 'Kuota terkunci otomatis',
+    text: 'Setiap pesanan langsung memotong kuota, jadi tidak ada pesanan berlebih.',
+  },
+  {
+    icon: Wallet,
+    href: '#langkah-tagih',
+    title: 'DP dan pelunasan rapi',
+    text: 'Bukti transfer diperiksa terpisah dan sisa tagihan selalu terlihat.',
+  },
+  {
+    icon: Clock,
+    href: '#langkah-serahkan',
+    title: 'Pilih jam ambil',
+    text: 'Pesanan diambil sesuai slot jam, tanpa antre di depan dapur.',
+  },
+  {
+    icon: ShoppingBasket,
+    href: '#langkah-belanja',
+    title: 'Belanja bahan terhitung',
+    text: 'Saat PO ditutup, kebutuhan bahan dihitung dari pesanan dan stok.',
+  },
+];
+
+const FILTER_BASE =
+  'px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0';
+const filterClass = (active: boolean) =>
+  `${FILTER_BASE} ${active ? 'bg-primary text-white' : 'text-stone-600 hover:text-stone-950'}`;
 
 export function LandingPage() {
   const [batches, setBatches] = useState<BatchListItem[]>([]);
+  const [heroBatches, setHeroBatches] = useState<BatchListItem[]>([]);
   const [stores, setStores] = useState<StoreSummary[]>([]);
   const [cities, setCities] = useState<string[]>([]);
   const [selectedCity, setSelectedCity] = useState('');
@@ -35,6 +70,8 @@ export function LandingPage() {
         ]);
         if (!active) return;
         setBatches(batchRes.batches);
+        // Muatan pertama belum difilter; setelah itu foto hero tidak ikut berubah
+        setHeroBatches((prev) => (prev.length ? prev : batchRes.batches));
         setCities(batchRes.cities);
         setStores(storeRes.stores);
       } catch {
@@ -50,79 +87,59 @@ export function LandingPage() {
   }, [selectedCity, selectedStatus, search]);
 
   return (
-    <div className="space-y-14 pb-16">
-      {/* Hero Section — balanced 2-column stretch layout */}
-      <section className="border-b border-stone-200 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 lg:py-14">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
-              <div className="text-xs font-semibold text-[#0284C7] tracking-wide">
-                Operasional Pre-Order Kuliner Rumahan
-              </div>
-              <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-stone-950 leading-[1.15]">
-                Open PO kuliner rumahan, kuota terkunci otomatis, belanja bahan anti boncos.
-              </h1>
-              <p className="text-base text-stone-600 leading-relaxed max-w-xl">
-                Pesan langsung dari dapur UMKM terpercaya dengan kuota real-time, pembayaran bertahap DP &amp; pelunasan yang tercatat rapi, serta slot jam pengambilan tanpa antre.
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <a
-                  href="#katalog-po"
-                  className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-[#0EA5E9] text-white text-sm font-semibold hover:bg-[#0284C7] transition-colors"
-                >
-                  <span>Lihat Open PO</span>
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-                <Link
-                  to="/register"
-                  className="inline-flex items-center justify-center h-11 px-5 rounded-lg border border-stone-300 bg-white text-stone-800 text-sm font-semibold hover:bg-stone-50 transition-colors"
-                >
-                  Daftarkan Dapur UMKM
-                </Link>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6">
-              <div className="h-full min-h-[260px] lg:min-h-[360px] rounded-xl overflow-hidden border border-stone-200">
-                <FoodImage
-                  src={HERO_IMAGE_URL}
-                  alt="Hidangan pre-order kuliner rumahan Indonesia — kue lapis legit, dimsum ayam, dan bolu pandan"
-                  className="w-full h-full object-cover"
-                />
-              </div>
+    <div className="space-y-20 pb-20">
+      <section className="max-w-7xl mx-auto sm:px-6 sm:pt-5">
+        <div className="relative overflow-hidden bg-cream sm:rounded-3xl lg:min-h-[580px] flex flex-col lg:flex-row lg:items-center">
+          <div className="relative z-10 px-5 sm:px-10 lg:px-14 pt-12 lg:pt-14 pb-2 lg:pb-32 lg:w-[54%] space-y-6">
+            <h1 className="font-display text-[2.6rem] leading-[1.08] sm:text-6xl lg:text-[3.4rem] xl:text-[4.1rem] text-stone-950">
+              Masakan rumahan, <span className="text-leaf-500">dipesan</span> sebelum dimasak.
+            </h1>
+            <p className="text-lg text-stone-700 leading-relaxed max-w-md">
+              Pilih PO dari dapur UMKM, amankan kuota dengan DP, lalu ambil pada jam yang Anda tentukan.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href="#katalog-po"
+                className="inline-flex items-center gap-2 h-12 px-6 rounded-full bg-primary text-white text-sm font-semibold hover:bg-primary-hover transition-colors"
+              >
+                Lihat Open PO
+                <ArrowRight className="w-4 h-4" />
+              </a>
+              <Link
+                to="/register"
+                className="inline-flex items-center h-12 px-6 rounded-full bg-sun text-stone-950 text-sm font-semibold hover:bg-sun-hover transition-colors"
+              >
+                Daftarkan Dapur UMKM
+              </Link>
             </div>
           </div>
 
-          {/* 3-item operational clarity strip below hero split */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mt-10 pt-8 border-t border-stone-200">
-            <div>
-              <div className="text-sm font-bold text-stone-900">01. Kuota Terkunci Atomik</div>
-              <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                Setiap pesanan langsung memotong kuota produk &amp; slot jam ambil secara transaksional — anti over-order.
-              </p>
-            </div>
-            <div>
-              <div className="text-sm font-bold text-stone-900">02. Buku DP &amp; Pelunasan Rapi</div>
-              <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                Bukti transfer DP dan pelunasan diverifikasi terpisah dengan sisa tagihan otomatis, bukan tercecer di chat.
-              </p>
-            </div>
-            <div>
-              <div className="text-sm font-bold text-stone-900">03. Daftar Belanja Bahan</div>
-              <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                Saat PO ditutup, sistem otomatis menghitung kebutuhan belanja bahan baku dikurangi stok dapur yang ada.
-              </p>
-            </div>
-          </div>
+          <HeroPhoto batches={heroBatches} />
         </div>
+
+        <ul className="relative z-10 -mt-14 mx-4 sm:mx-8 bg-white rounded-2xl shadow-lg shadow-forest/5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5 p-5 sm:p-7">
+          {HERO_FEATURES.map(({ icon: Icon, href, title, text }) => (
+            <li key={title}>
+              <a href={href} className="group flex items-start gap-3">
+                <span className="w-11 h-11 rounded-full bg-leaf-100 text-primary flex items-center justify-center shrink-0">
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-stone-950 group-hover:text-primary">{title}</h2>
+                  <p className="text-xs text-stone-600 leading-relaxed mt-0.5">{text}</p>
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* Active Batch Catalog */}
       <section id="katalog-po" className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-5">
           <div>
-            <h2 className="text-2xl font-extrabold text-stone-950">Open PO Tersedia</h2>
-            <p className="text-sm text-stone-500 mt-1">
+            <h2 className="font-display text-3xl sm:text-4xl text-stone-950">Open PO Tersedia</h2>
+            <p className="text-base text-stone-600 mt-1.5">
               Pilih batch yang sedang buka, amankan kuota sebelum waktu hitung mundur berakhir.
             </p>
           </div>
@@ -136,11 +153,11 @@ export function LandingPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari batch atau toko..."
                 aria-label="Cari batch atau toko"
-                className="pl-9 sm:w-56"
+                className="pl-9 sm:w-56 rounded-full"
               />
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
+            <div className="flex items-center gap-1 p-1 bg-white rounded-full border border-stone-200">
               {(
                 [
                   { id: 'all', label: 'Semua' },
@@ -152,11 +169,7 @@ export function LandingPage() {
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedStatus(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    selectedStatus === tab.id
-                      ? 'bg-white text-stone-950 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
+                  className={filterClass(selectedStatus === tab.id)}
                 >
                   {tab.label}
                 </button>
@@ -164,15 +177,11 @@ export function LandingPage() {
             </div>
 
             {cities.length > 0 && (
-              <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80 overflow-x-auto">
+              <div className="flex items-center gap-1 p-1 bg-white rounded-full border border-stone-200 overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setSelectedCity('')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    selectedCity === ''
-                      ? 'bg-white text-stone-950 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
+                  className={filterClass(selectedCity === '')}
                 >
                   Semua Kota
                 </button>
@@ -181,11 +190,7 @@ export function LandingPage() {
                     key={city}
                     type="button"
                     onClick={() => setSelectedCity(city)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      selectedCity === city
-                        ? 'bg-white text-stone-950 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
+                    className={filterClass(selectedCity === city)}
                   >
                     {city}
                   </button>
@@ -199,7 +204,7 @@ export function LandingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map((i) => (
               <div key={i} className="bg-white border border-stone-200 rounded-xl overflow-hidden">
-                <Skeleton className="aspect-[4/3] rounded-none" />
+                <Skeleton className="aspect-[4/3] m-3 mb-0" />
                 <div className="p-5 space-y-3">
                   <Skeleton className="h-4 w-32" />
                   <Skeleton className="h-5 w-3/4" />
@@ -221,7 +226,7 @@ export function LandingPage() {
                   setSelectedStatus('all');
                   setSearch('');
                 }}
-                className="h-10 px-4 rounded-lg bg-[#0EA5E9] text-white text-sm font-semibold hover:bg-[#0284C7]"
+                className="h-10 px-5 rounded-full bg-primary text-white text-sm font-semibold hover:bg-primary-hover"
               >
                 Reset Filter
               </button>
@@ -238,19 +243,19 @@ export function LandingPage() {
 
       {/* UMKM Store Directory */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
-        <div className="border-t border-stone-200 pt-10">
-          <h2 className="text-xl font-extrabold text-stone-950">Dapur UMKM Terdaftar</h2>
-          <p className="text-sm text-stone-500 mt-1">
+        <div>
+          <h2 className="font-display text-3xl text-stone-950">Dapur UMKM Terdaftar</h2>
+          <p className="text-base text-stone-600 mt-1.5">
             Lihat etalase dan jadwal Open PO langsung dari masing-masing dapur rumahan.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {stores.map((store) => (
             <Link
               key={store.id}
               to={`/stores/${store.slug}`}
-              className="group bg-white border border-stone-200 rounded-xl p-5 flex items-start gap-4 hover:border-stone-300 transition-colors"
+              className="group bg-white border border-stone-200 rounded-xl p-5 flex items-start gap-4 hover:border-leaf-300 transition-colors"
             >
               <FoodImage
                 src={store.logo_url}
@@ -266,7 +271,7 @@ export function LandingPage() {
                     {store.open_batch_count ?? 0} PO Buka
                   </span>
                 </div>
-                <h3 className="text-base font-bold text-stone-950 group-hover:text-[#0EA5E9] transition-colors">
+                <h3 className="text-base font-bold text-stone-950 group-hover:text-primary transition-colors">
                   {store.name}
                 </h3>
                 <p className="text-xs text-stone-600 line-clamp-2 leading-relaxed">
@@ -277,6 +282,11 @@ export function LandingPage() {
           ))}
         </div>
       </section>
+
+      {/* Untuk pemilik dapur */}
+      <WorkflowShowcase />
+
+      <LandingFaq />
     </div>
   );
 }

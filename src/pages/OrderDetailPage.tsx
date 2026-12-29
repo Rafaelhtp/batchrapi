@@ -83,7 +83,7 @@ export function OrderDetailPage() {
           action={
             <Link
               to="/orders"
-              className="inline-flex items-center h-10 px-4 rounded-lg bg-[#0EA5E9] text-white text-sm font-semibold"
+              className="inline-flex items-center h-10 px-4 rounded-full bg-primary text-white text-sm font-semibold"
             >
               Kembali ke Pesanan Saya
             </Link>
@@ -167,7 +167,7 @@ export function OrderDetailPage() {
           Kembali
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" onClick={() => setPickupModalOpen(true)}>
             <QrCode className="w-4 h-4" />
             Lihat Kode Pickup ({order.pickup_code})
@@ -177,7 +177,7 @@ export function OrderDetailPage() {
               href={waShareHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50 whitespace-nowrap"
             >
               <MessageCircle className="w-4 h-4 text-emerald-600" />
               {isWhatsApp ? 'Kirim ke Pembeli' : 'Share ke WhatsApp'}
@@ -190,10 +190,10 @@ export function OrderDetailPage() {
       <section className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs text-stone-500">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-500">
               <span className="font-mono font-bold text-stone-900">{order.code}</span>
               <span aria-hidden="true">·</span>
-              <span className={`font-bold ${statusMeta.textClass}`}>{statusMeta.label}</span>
+              <span className={`status-pill ${statusMeta.textClass}`}>{statusMeta.label}</span>
               <span aria-hidden="true">·</span>
               <span>{formatDateTimeWIB(order.created_at)}</span>
             </div>
@@ -202,7 +202,7 @@ export function OrderDetailPage() {
                 Pesanan WhatsApp dari <strong>{order.buyer_name}</strong> ({order.buyer_phone})
               </p>
             )}
-            <h1 className="text-xl sm:text-2xl font-extrabold text-stone-950 mt-1">
+            <h1 className="font-display text-2xl sm:text-3xl text-stone-950 mt-1">
               {order.batch_name}
             </h1>
             <p className="text-sm text-stone-600 mt-0.5">
@@ -223,7 +223,7 @@ export function OrderDetailPage() {
               {remaining > 0 && (
                 <>
                   {' '}
-                  · Sisa: <strong className="text-[#EA580C]">{formatRupiah(remaining)}</strong>
+                  · Sisa: <strong className="text-warn-ink">{formatRupiah(remaining)}</strong>
                 </>
               )}
             </div>
@@ -333,7 +333,7 @@ export function OrderDetailPage() {
             ) : !isBuyer ? (
               <p className="text-xs text-stone-500">
                 Anda melihat halaman ini sebagai Admin UMKM. Untuk memverifikasi bukti transfer, buka halaman{' '}
-                <Link to="/admin/payments" className="text-[#0EA5E9] font-semibold underline">
+                <Link to="/admin/payments" className="text-primary font-semibold underline">
                   Verifikasi Pembayaran
                 </Link>
                 .
@@ -353,15 +353,15 @@ export function OrderDetailPage() {
               </div>
             ) : (
               <form onSubmit={handleUploadPayment} className="space-y-4">
-                <div className="p-3.5 rounded-lg bg-sky-50 border border-sky-200">
-                  <div className="text-xs text-sky-900 font-medium">
+                <div className="p-3.5 rounded-lg bg-leaf-50 border border-leaf-200">
+                  <div className="text-xs text-leaf-900 font-medium">
                     {nextPaymentType === 'dp'
                       ? 'Tahap 1: Pembayaran DP'
                       : order.payment_mode === 'dp'
                         ? 'Tahap 2: Pelunasan Sisa Tagihan (DP sudah terverifikasi)'
                         : 'Pembayaran Lunas'}
                   </div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums text-sky-950 mt-0.5">
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-leaf-950 mt-0.5">
                     {formatRupiah(expectedPaymentAmount)}
                   </div>
                 </div>

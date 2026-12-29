@@ -68,7 +68,7 @@ export function AdminShoppingListPage() {
         <div className="flex flex-wrap items-center gap-2 no-print">
           <Link
             to="/admin/ingredients"
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
           >
             <Package className="w-3.5 h-3.5" />
             Perbarui Stok

@@ -93,7 +93,7 @@ export function AdminPaymentsPage() {
       title="Verifikasi Pembayaran"
       subtitle="Cek bukti transfer DP dan pelunasan. Setiap bukti hanya dapat diproses satu kali."
     >
-      <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
+      <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 p-1 bg-white rounded-full border border-stone-200">
         {(
           [
             { id: 'all', label: 'Semua' },
@@ -106,8 +106,8 @@ export function AdminPaymentsPage() {
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              filter === tab.id ? 'bg-white text-stone-950 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap ${
+              filter === tab.id ? 'bg-primary text-white' : 'text-stone-600 hover:text-stone-900'
             }`}
           >
             {tab.label}
@@ -139,7 +139,7 @@ export function AdminPaymentsPage() {
                     <button
                       type="button"
                       onClick={() => setPreviewProof(p)}
-                      className="shrink-0 rounded-lg overflow-hidden border border-stone-200 hover:border-[#0EA5E9] transition-colors"
+                      className="shrink-0 rounded-lg overflow-hidden border border-stone-200 hover:border-primary transition-colors"
                       title="Perbesar bukti transfer"
                     >
                       <FoodImage
@@ -154,7 +154,7 @@ export function AdminPaymentsPage() {
                     <div className="flex items-center flex-wrap gap-2 text-xs text-stone-500">
                       <Link
                         to={`/orders/${p.order_id}`}
-                        className="font-mono font-bold text-stone-900 hover:text-[#0EA5E9]"
+                        className="font-mono font-bold text-stone-900 hover:text-primary"
                       >
                         {p.order_code}
                       </Link>
@@ -163,7 +163,7 @@ export function AdminPaymentsPage() {
                         {p.type === 'dp' ? 'Tahap DP' : 'Pelunasan'}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className={`font-bold ${meta.textClass}`}>{meta.label}</span>
+                      <span className={`status-pill ${meta.textClass}`}>{meta.label}</span>
                     </div>
 
                     <div className="text-lg font-extrabold font-mono tabular-nums text-stone-950">

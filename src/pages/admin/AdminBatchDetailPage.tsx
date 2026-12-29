@@ -165,7 +165,7 @@ export function AdminBatchDetailPage() {
           {latestSL && (
             <Link
               to={`/admin/batches/${batch.id}/shopping-list`}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               Lihat Daftar Belanja
@@ -234,7 +234,7 @@ export function AdminBatchDetailPage() {
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
+        <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 p-1 bg-white rounded-full border border-stone-200">
           {(
             [
               { id: 'orders', label: `Pesanan (${orders.length})` },
@@ -246,8 +246,8 @@ export function AdminBatchDetailPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                tab === t.id ? 'bg-white text-stone-950 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap ${
+                tab === t.id ? 'bg-primary text-white' : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               {t.label}
@@ -336,7 +336,7 @@ export function AdminBatchDetailPage() {
                           </div>
                         </td>
                         <td className="py-3 px-4">
-                          <span className={`text-xs font-bold ${meta.textClass}`}>{meta.label}</span>
+                          <span className={`status-pill ${meta.textClass}`}>{meta.label}</span>
                           {ord.status === 'pending_payment' && ord.payment_due_at && (
                             <div className="text-[11px] text-stone-500 whitespace-nowrap">
                               Batas {formatDateTimeWIB(ord.payment_due_at)}
@@ -357,7 +357,7 @@ export function AdminBatchDetailPage() {
                           )}
                           <Link
                             to={`/orders/${ord.id}`}
-                            className="text-xs font-semibold text-[#0EA5E9] hover:underline"
+                            className="text-xs font-semibold text-primary hover:underline"
                           >
                             Detail
                           </Link>

@@ -60,7 +60,7 @@ export function OrdersPage() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-stone-950">Pesanan &amp; Tagihan Saya</h1>
+          <h1 className="font-display text-3xl text-stone-950">Pesanan &amp; Tagihan Saya</h1>
           <p className="text-sm text-stone-500 mt-1">
             Kelola bukti pembayaran DP, pelunasan, dan jadwal pengambilan Pre-Order Anda.
           </p>
@@ -68,14 +68,14 @@ export function OrdersPage() {
 
         <div className="bg-white border border-stone-200 rounded-xl px-4 py-3 text-right shrink-0">
           <div className="text-xs text-stone-500">Total Sisa Tagihan Aktif</div>
-          <div className="text-xl font-extrabold font-mono tabular-nums text-[#EA580C]">
+          <div className="text-xl font-extrabold font-mono tabular-nums text-warn-ink">
             {formatRupiah(totalOutstanding)}
           </div>
         </div>
       </div>
 
       {/* Filter Tabs */}
-      <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
+      <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 p-1 bg-white rounded-full border border-stone-200">
         {(
           [
             { id: 'all', label: `Semua (${orders.length})` },
@@ -93,8 +93,8 @@ export function OrdersPage() {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              tab === item.id ? 'bg-white text-stone-950 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap ${
+              tab === item.id ? 'bg-primary text-white' : 'text-stone-600 hover:text-stone-900'
             }`}
           >
             {item.label}
@@ -131,7 +131,7 @@ export function OrdersPage() {
                     <span aria-hidden="true">·</span>
                     <span className="font-semibold text-stone-700">{order.store_name}</span>
                     <span aria-hidden="true">·</span>
-                    <span className={`font-bold ${statusMeta.textClass}`}>{statusMeta.label}</span>
+                    <span className={`status-pill ${statusMeta.textClass}`}>{statusMeta.label}</span>
                   </div>
                   <div className="text-xs text-stone-500 font-mono tabular-nums">
                     Ambil: {formatDateWIB(order.slot_start)} ({formatTimeWIB(order.slot_start).replace(' WIB', '')}–{formatTimeWIB(order.slot_end)})
@@ -150,7 +150,7 @@ export function OrdersPage() {
                       </div>
                     )}
                     {order.status !== 'cancelled' && remaining > 0 && order.pickup_start && (
-                      <div className="text-xs text-[#EA580C] font-medium">
+                      <div className="text-xs text-warn-ink font-medium">
                         Sisa tagihan {formatRupiah(remaining)} · Batas pelunasan sebelum{' '}
                         {formatDateTimeWIB(order.pickup_start)}
                       </div>
@@ -176,7 +176,7 @@ export function OrdersPage() {
                     {(order.status === 'pending_payment' || order.status === 'dp_paid') && (
                       <Link
                         to={`/orders/${order.id}`}
-                        className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#F97316] text-white text-xs font-semibold hover:bg-[#EA580C]"
+                        className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-sun text-stone-950 text-xs font-semibold hover:bg-sun-hover"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         {order.status === 'dp_paid' ? 'Bayar Pelunasan' : 'Upload Bukti'}
@@ -192,7 +192,7 @@ export function OrdersPage() {
 
                     <Link
                       to={`/orders/${order.id}`}
-                      className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                      className="inline-flex items-center gap-1 h-9 px-3 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50"
                     >
                       Detail
                       <ArrowRight className="w-3.5 h-3.5" />

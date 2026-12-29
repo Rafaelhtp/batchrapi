@@ -129,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {/* Tunggu pengecekan login supaya halaman tidak sempat menampilkan "silakan masuk" */}
-      {ready ? children : <div className="min-h-screen bg-[#FAFAF9]" aria-busy="true" />}
+      {ready ? children : <div className="min-h-screen bg-canvas" aria-busy="true" />}
     </AuthContext.Provider>
   );
 }

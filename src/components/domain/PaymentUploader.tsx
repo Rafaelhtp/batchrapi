@@ -86,7 +86,7 @@ export function PaymentUploader({
           type="button"
           disabled={uploading}
           onClick={() => inputRef.current?.click()}
-          className="w-full border border-dashed border-stone-300 hover:border-[#0EA5E9] hover:bg-sky-50/40 rounded-xl p-5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+          className="w-full border border-dashed border-stone-300 hover:border-primary hover:bg-leaf-50/40 rounded-xl p-5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
         >
           <Upload className="w-5 h-5 text-stone-500" />
           <span className="text-sm font-semibold text-stone-800">

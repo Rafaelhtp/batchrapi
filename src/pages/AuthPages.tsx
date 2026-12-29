@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { HERO_IMAGE_URL } from '../lib/utils';
 import { Button, Input, Label } from '../components/ui/primitives';
 
 const DEMO_ACCOUNTS = [
@@ -12,6 +13,25 @@ const DEMO_ACCOUNTS = [
   { label: 'Pembeli: Andi Pratama', email: 'andi@pembeli.id', role: 'buyer' },
   { label: 'Pembeli: Nadia Kusuma', email: 'nadia@pembeli.id', role: 'buyer' },
 ];
+
+/** Foto di kiri (layar lebar saja), formulir di kanan. */
+function AuthShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 lg:py-10 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 items-stretch">
+      <div className="hidden lg:flex flex-col bg-forest rounded-3xl overflow-hidden">
+        <p className="font-display text-4xl leading-tight text-white p-10 pb-8">
+          Dapur teratur, <span className="text-leaf-300">jualan lebih tenang.</span>
+        </p>
+        <img
+          src={HERO_IMAGE_URL}
+          alt=""
+          className="flex-1 min-h-72 h-0 w-full object-cover object-[70%_50%] rounded-t-3xl"
+        />
+      </div>
+      <div className="w-full max-w-lg mx-auto self-center space-y-6">{children}</div>
+    </div>
+  );
+}
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -57,9 +77,9 @@ export function LoginPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto px-4 py-12 space-y-6">
-      <div className="text-center space-y-1">
-        <h1 className="text-2xl font-extrabold text-stone-950">Masuk ke BatchRapi</h1>
+    <AuthShell>
+      <div className="space-y-1.5">
+        <h1 className="font-display text-3xl text-stone-950">Masuk ke BatchRapi</h1>
         <p className="text-sm text-stone-500">
           Kelola pesanan Pre-Order atau operasional dapur UMKM Anda.
         </p>
@@ -100,7 +120,7 @@ export function LoginPage() {
 
         <p className="text-xs text-center text-stone-500">
           Belum punya akun?{' '}
-          <Link to="/register" className="font-semibold text-[#0EA5E9] hover:underline">
+          <Link to="/register" className="font-semibold text-primary hover:underline">
             Daftar sekarang
           </Link>
         </p>
@@ -121,7 +141,7 @@ export function LoginPage() {
               type="button"
               disabled={loading}
               onClick={() => void performLogin(acc.email, 'demo1234')}
-              className="text-left px-3.5 py-2.5 rounded-lg border border-stone-200 hover:border-[#0EA5E9] hover:bg-sky-50/40 transition-colors flex items-center justify-between gap-2"
+              className="text-left px-3.5 py-2.5 rounded-lg border border-stone-200 hover:border-primary hover:bg-leaf-50/40 transition-colors flex items-center justify-between gap-2"
             >
               <span className="text-xs font-semibold text-stone-800">{acc.label}</span>
               <span className="text-[11px] font-mono text-stone-500">{acc.email}</span>
@@ -129,7 +149,7 @@ export function LoginPage() {
           ))}
         </div>
       </div>
-    </div>
+    </AuthShell>
   );
 }
 
@@ -188,9 +208,9 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-12 space-y-6">
-      <div className="text-center space-y-1">
-        <h1 className="text-2xl font-extrabold text-stone-950">Daftar Akun BatchRapi</h1>
+    <AuthShell>
+      <div className="space-y-1.5">
+        <h1 className="font-display text-3xl text-stone-950">Daftar Akun BatchRapi</h1>
         <p className="text-sm text-stone-500">
           Pilih peran Anda untuk mulai memesan atau mengelola Open PO UMKM.
         </p>
@@ -209,7 +229,7 @@ export function RegisterPage() {
               onClick={() => setRole('buyer')}
               className={`p-3.5 rounded-xl border text-left transition-colors ${
                 role === 'buyer'
-                  ? 'bg-sky-50/70 border-[#0EA5E9] ring-1 ring-[#0EA5E9]'
+                  ? 'bg-leaf-50/70 border-primary ring-1 ring-primary'
                   : 'bg-white border-stone-200 hover:border-stone-300'
               }`}
             >
@@ -223,7 +243,7 @@ export function RegisterPage() {
               onClick={() => setRole('admin')}
               className={`p-3.5 rounded-xl border text-left transition-colors ${
                 role === 'admin'
-                  ? 'bg-sky-50/70 border-[#0EA5E9] ring-1 ring-[#0EA5E9]'
+                  ? 'bg-leaf-50/70 border-primary ring-1 ring-primary'
                   : 'bg-white border-stone-200 hover:border-stone-300'
               }`}
             >
@@ -314,11 +334,11 @@ export function RegisterPage() {
 
         <p className="text-xs text-center text-stone-500">
           Sudah punya akun?{' '}
-          <Link to="/login" className="font-semibold text-[#0EA5E9] hover:underline">
+          <Link to="/login" className="font-semibold text-primary hover:underline">
             Masuk di sini
           </Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }

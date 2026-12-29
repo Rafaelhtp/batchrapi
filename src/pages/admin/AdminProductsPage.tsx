@@ -277,7 +277,7 @@ export function AdminProductsPage() {
                       </button>
                     </div>
                   </div>
-                  <div className="text-sm font-bold font-mono tabular-nums text-[#0284C7] mt-0.5">
+                  <div className="text-sm font-bold font-mono tabular-nums text-primary-hover mt-0.5">
                     {formatRupiah(prod.price)} <span className="text-xs font-normal text-stone-500">/ {prod.unit}</span>
                   </div>
                   <p className="text-xs text-stone-600 line-clamp-2 mt-1">{prod.description}</p>
@@ -385,7 +385,7 @@ export function AdminProductsPage() {
                   key={m.value}
                   className={cn(
                     'flex sm:block gap-2.5 p-3 rounded-lg border cursor-pointer',
-                    costMode === m.value ? 'border-[#0EA5E9] bg-sky-50/60' : 'border-stone-200 hover:bg-stone-50',
+                    costMode === m.value ? 'border-primary bg-leaf-50/60' : 'border-stone-200 hover:bg-stone-50',
                   )}
                 >
                   <input
@@ -394,7 +394,7 @@ export function AdminProductsPage() {
                     value={m.value}
                     checked={costMode === m.value}
                     onChange={() => setCostMode(m.value)}
-                    className="accent-[#0EA5E9] mt-0.5"
+                    className="accent-primary mt-0.5"
                   />
                   <span className="block sm:mt-1">
                     <span className="block text-sm font-semibold text-stone-900">{m.label}</span>

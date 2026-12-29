@@ -21,19 +21,19 @@ import { AdminIngredientsPage } from './pages/admin/AdminIngredientsPage';
 
 function Footer() {
   return (
-    <footer className="border-t border-stone-200 bg-white mt-auto no-print">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-500">
-        <div>
-          <strong className="text-stone-900">BatchRapi</strong> — Sistem Operasional Open PO Anti-Boncos untuk UMKM Kuliner Rumahan.
+    <footer className="bg-forest mt-auto no-print">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-leaf-100/80">
+        <div className="text-center sm:text-left">
+          <strong className="text-white">BatchRapi</strong>, sistem Open PO anti-boncos untuk UMKM kuliner rumahan.
         </div>
-        <div className="flex items-center gap-4">
-          <Link to="/" className="hover:text-stone-900">
+        <div className="flex items-center gap-5 whitespace-nowrap">
+          <Link to="/" className="hover:text-white">
             Open PO
           </Link>
-          <Link to="/orders" className="hover:text-stone-900">
+          <Link to="/orders" className="hover:text-white">
             Pesanan Saya
           </Link>
-          <Link to="/admin" className="hover:text-stone-900">
+          <Link to="/admin" className="hover:text-white">
             Dashboard UMKM
           </Link>
         </div>
@@ -47,7 +47,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <CartProvider>
-          <div className="min-h-screen flex flex-col bg-[#FAFAF9] text-stone-900">
+          <div className="min-h-screen flex flex-col bg-canvas text-stone-900">
             <Navbar />
             <div className="flex-1">
               <Routes>

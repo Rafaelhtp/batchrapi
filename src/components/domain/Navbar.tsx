@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
+import { Bell, ChefHat, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { formatDateTimeWIB } from '../../lib/utils';
@@ -34,19 +34,24 @@ export function Navbar() {
   const navLinkClass = (path: string) =>
     `text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
       location.pathname === path
-        ? 'text-stone-950 underline underline-offset-4 decoration-[#0EA5E9] decoration-2'
+        ? 'text-primary font-semibold'
         : 'text-stone-600 hover:text-stone-950'
     }`;
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-stone-200 no-print">
+    <header className="sticky top-0 z-40 bg-canvas/90 backdrop-blur border-b border-stone-200/70 no-print">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Single text element wordmark */}
+        {/* Zone 1: logo */}
         <Link
           to="/"
-          className="text-xl font-extrabold tracking-tight text-stone-950 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-950 whitespace-nowrap shrink-0"
         >
-          Batch<span className="text-[#0EA5E9]">Rapi</span>
+          <span className="w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center">
+            <ChefHat className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <span>
+            Batch<span className="text-primary">Rapi</span>
+          </span>
         </Link>
 
         {/* Zone 2: 4 concise single-line nav links */}
@@ -69,7 +74,7 @@ export function Navbar() {
           {cart.batchId && totalItems > 0 && (
             <Link
               to={`/checkout/${cart.batchId}`}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#EA580C] hover:text-[#C2410C] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-warn-ink hover:underline whitespace-nowrap shrink-0"
             >
               <ShoppingBag className="w-4 h-4" />
               <span className="font-mono tabular-nums">Keranjang ({totalItems})</span>
@@ -85,11 +90,11 @@ export function Navbar() {
                 type="button"
                 aria-label="Notifikasi"
                 onClick={() => setNotifOpen((v) => !v)}
-                className="relative w-10 h-10 rounded-lg flex items-center justify-center text-stone-600 hover:text-stone-950 hover:bg-stone-100 transition-colors"
+                className="relative w-10 h-10 rounded-full flex items-center justify-center text-stone-600 hover:text-stone-950 hover:bg-stone-100 transition-colors"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F97316] text-white text-[10px] font-bold font-mono flex items-center justify-center">
+                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-warn-ink text-white text-[10px] font-bold font-mono flex items-center justify-center">
                     {unreadCount}
                   </span>
                 )}
@@ -103,7 +108,7 @@ export function Navbar() {
                       <button
                         type="button"
                         onClick={() => void markAllNotificationsRead()}
-                        className="text-xs font-semibold text-[#0EA5E9] hover:underline"
+                        className="text-xs font-semibold text-primary hover:underline"
                       >
                         Tandai semua dibaca
                       </button>
@@ -119,7 +124,7 @@ export function Navbar() {
                           to={n.link}
                           onClick={() => setNotifOpen(false)}
                           className={`block px-4 py-3 hover:bg-stone-50 transition-colors ${
-                            n.is_read === 0 ? 'bg-sky-50/50' : ''
+                            n.is_read === 0 ? 'bg-leaf-50/50' : ''
                           }`}
                         >
                           <div className="text-xs font-semibold text-stone-900">{n.title}</div>
@@ -140,7 +145,7 @@ export function Navbar() {
             <div className="hidden md:flex items-center gap-2">
               <Link
                 to={user.role === 'admin' ? '/admin' : '/orders'}
-                className="h-9 px-3.5 rounded-lg bg-stone-900 text-white text-xs font-semibold inline-flex items-center hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0 max-w-[160px] truncate"
+                className="h-9 px-4 rounded-full bg-primary text-white text-xs font-semibold inline-flex items-center hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 max-w-[160px] truncate"
               >
                 {user.name}
               </Link>
@@ -149,7 +154,7 @@ export function Navbar() {
                 onClick={handleLogout}
                 aria-label="Keluar"
                 title="Keluar"
-                className="w-9 h-9 rounded-lg border border-stone-200 flex items-center justify-center text-stone-600 hover:text-stone-950 hover:bg-stone-50"
+                className="w-9 h-9 rounded-full border border-stone-300 bg-white flex items-center justify-center text-stone-600 hover:text-stone-950 hover:bg-stone-50"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -157,7 +162,7 @@ export function Navbar() {
           ) : (
             <Link
               to="/login"
-              className="hidden md:inline-flex items-center justify-center h-9 px-4 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0"
+              className="hidden md:inline-flex items-center justify-center h-9 px-4 rounded-full bg-primary text-white text-xs font-semibold hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
             >
               Masuk
             </Link>
@@ -165,7 +170,7 @@ export function Navbar() {
 
           <button
             type="button"
-            className="md:hidden w-10 h-10 rounded-lg flex items-center justify-center text-stone-700 hover:bg-stone-100"
+            className="md:hidden w-10 h-10 rounded-full flex items-center justify-center text-stone-700 hover:bg-stone-100"
             aria-label={mobileOpen ? 'Tutup menu' : 'Buka menu'}
             onClick={() => setMobileOpen((v) => !v)}
           >
@@ -195,7 +200,7 @@ export function Navbar() {
             <Link
               to={`/checkout/${cart.batchId}`}
               onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-semibold text-[#EA580C]"
+              className="block py-2 text-sm font-semibold text-warn-ink"
             >
               Keranjang ({totalItems} item)
             </Link>
@@ -204,7 +209,7 @@ export function Navbar() {
             <Link
               to="/admin"
               onClick={() => setMobileOpen(false)}
-              className="block py-2 text-sm font-semibold text-[#0EA5E9]"
+              className="block py-2 text-sm font-semibold text-primary"
             >
               Dashboard Admin UMKM
             </Link>
@@ -218,7 +223,7 @@ export function Navbar() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="text-xs font-semibold text-red-600 px-3 py-1.5 rounded-lg border border-red-200"
+                  className="text-xs font-semibold text-red-600 px-3 py-1.5 rounded-full border border-red-200"
                 >
                   Keluar
                 </button>
@@ -228,14 +233,14 @@ export function Navbar() {
                 <Link
                   to="/login"
                   onClick={() => setMobileOpen(false)}
-                  className="flex-1 h-10 rounded-lg bg-[#0EA5E9] text-white text-sm font-semibold flex items-center justify-center"
+                  className="flex-1 h-10 rounded-full bg-primary text-white text-sm font-semibold flex items-center justify-center"
                 >
                   Masuk
                 </Link>
                 <Link
                   to="/register"
                   onClick={() => setMobileOpen(false)}
-                  className="flex-1 h-10 rounded-lg border border-stone-300 text-stone-800 text-sm font-semibold flex items-center justify-center"
+                  className="flex-1 h-10 rounded-full border border-stone-300 text-stone-800 text-sm font-semibold flex items-center justify-center"
                 >
                   Daftar
                 </Link>

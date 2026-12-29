@@ -41,7 +41,7 @@ export function PickupSlotPicker({
               isFull
                 ? 'bg-stone-100 border-stone-200 text-stone-400 cursor-not-allowed'
                 : isSelected
-                  ? 'bg-sky-50/70 border-[#0EA5E9] ring-1 ring-[#0EA5E9]'
+                  ? 'bg-leaf-50/70 border-primary ring-1 ring-primary'
                   : 'bg-white border-stone-200 hover:border-stone-300',
             )}
           >
@@ -50,7 +50,7 @@ export function PickupSlotPicker({
                 <Clock className="w-3.5 h-3.5" />
                 {formatDateWIB(slot.start_time)}
               </span>
-              {isSelected && <Check className="w-4 h-4 text-[#0EA5E9] shrink-0" />}
+              {isSelected && <Check className="w-4 h-4 text-primary shrink-0" />}
             </div>
 
             <div className="text-sm font-bold font-mono tabular-nums text-stone-900">

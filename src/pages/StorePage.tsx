@@ -64,7 +64,7 @@ export function StorePage() {
           action={
             <Link
               to="/"
-              className="inline-flex items-center h-10 px-4 rounded-lg bg-[#0EA5E9] text-white text-sm font-semibold"
+              className="inline-flex items-center h-10 px-4 rounded-full bg-primary text-white text-sm font-semibold"
             >
               Kembali ke Beranda
             </Link>
@@ -100,7 +100,7 @@ export function StorePage() {
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">Minimal DP {store.dp_percentage}%</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-stone-950">{store.name}</h1>
+          <h1 className="font-display text-3xl text-stone-950">{store.name}</h1>
           <p className="text-sm text-stone-600 max-w-2xl leading-relaxed">{store.description}</p>
         </div>
         {store.whatsapp && (
@@ -108,7 +108,7 @@ export function StorePage() {
             href={buildWhatsAppLink(store.whatsapp, `Halo ${store.name}, saya ingin bertanya mengenai jadwal Open PO di BatchRapi.`)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-stone-300 bg-white text-sm font-semibold text-stone-800 hover:bg-stone-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-stone-300 bg-white text-sm font-semibold text-stone-800 hover:bg-stone-50 whitespace-nowrap shrink-0"
           >
             <MessageCircle className="w-4 h-4 text-emerald-600" />
             Hubungi WhatsApp

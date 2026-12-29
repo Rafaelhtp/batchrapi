@@ -94,7 +94,7 @@ export function ShoppingListTable({
                       <div className="flex items-center gap-2">
                         {needsPurchase && (
                           <AlertTriangle
-                            className="w-4 h-4 text-[#F97316] shrink-0"
+                            className="w-4 h-4 text-warn shrink-0"
                             aria-label="Stok kurang"
                           />
                         )}
@@ -114,7 +114,7 @@ export function ShoppingListTable({
                     </td>
                     <td
                       className={`py-3 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
-                        needsPurchase ? 'text-[#EA580C]' : 'text-emerald-700'
+                        needsPurchase ? 'text-warn-ink' : 'text-emerald-700'
                       }`}
                     >
                       {needsPurchase ? `${formatQty(item.to_buy_qty)} ${item.unit}` : 'Cukup (0)'}

@@ -218,14 +218,14 @@ export function AdminPickupPage() {
                             <span aria-hidden="true" className="text-stone-300">
                               ·
                             </span>
-                            <span className={`font-bold ${meta.textClass}`}>{meta.label}</span>
+                            <span className={`status-pill ${meta.textClass}`}>{meta.label}</span>
                           </div>
                           <div className="text-sm font-bold text-stone-900">{ord.buyer_name}</div>
                           <div className="text-xs text-stone-600">
                             {ord.items.map((i) => `${i.qty}× ${i.product_name}`).join(', ')}
                           </div>
                           {ord.paid_amount < ord.total_amount && (
-                            <div className="text-xs font-semibold text-[#EA580C]">
+                            <div className="text-xs font-semibold text-warn-ink">
                               Belum lunas (kurang {formatRupiah(ord.total_amount - ord.paid_amount)})
                             </div>
                           )}

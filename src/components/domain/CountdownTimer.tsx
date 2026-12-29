@@ -57,12 +57,12 @@ export function CountdownTimer({
         isEnded
           ? 'text-stone-500'
           : isUrgent
-            ? 'text-[#EA580C] font-semibold'
+            ? 'text-warn-ink font-semibold'
             : 'text-stone-700 font-medium',
         className,
       )}
     >
-      <Clock className={cn('w-3.5 h-3.5 shrink-0', isUrgent ? 'text-[#F97316]' : 'text-stone-400')} />
+      <Clock className={cn('w-3.5 h-3.5 shrink-0', isUrgent ? 'text-warn' : 'text-stone-400')} />
       <span>{isEnded ? 'PO Berakhir' : `Tutup dalam ${formatDiff(diffMs)}`}</span>
     </span>
   );

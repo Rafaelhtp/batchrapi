@@ -279,7 +279,7 @@ export function AdminBatchesPage() {
               >
                 <div className="flex-1 min-w-0 space-y-2.5">
                   <div className="flex items-center flex-wrap gap-2 text-xs text-stone-500">
-                    <span className={`font-bold ${meta.textClass}`}>{meta.label}</span>
+                    <span className={`status-pill ${meta.textClass}`}>{meta.label}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{b.order_count ?? 0} pesanan</span>
                     <span aria-hidden="true">·</span>
@@ -299,14 +299,14 @@ export function AdminBatchesPage() {
                   {(b.shopping_list_count ?? 0) > 0 && (
                     <Link
                       to={`/admin/batches/${b.id}/shopping-list`}
-                      className="inline-flex items-center h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+                      className="inline-flex items-center h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
                     >
                       Daftar Belanja
                     </Link>
                   )}
                   <Link
                     to={`/admin/batches/${b.id}`}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold hover:bg-[#0284C7]"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-primary text-white text-xs font-semibold hover:bg-primary-hover"
                   >
                     Kelola PO
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -445,7 +445,7 @@ export function AdminBatchesPage() {
                           type="checkbox"
                           checked={Boolean(sel)}
                           onChange={() => toggleProduct(p.id)}
-                          className="w-4 h-4 accent-[#0EA5E9]"
+                          className="w-4 h-4 accent-primary"
                         />
                         <span className="text-sm font-semibold text-stone-900">
                           {p.name}{' '}

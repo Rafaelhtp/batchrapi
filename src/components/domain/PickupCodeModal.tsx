@@ -73,7 +73,7 @@ export function PickupCodeModal({
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold rounded-lg bg-white text-stone-800 border border-stone-300 hover:bg-stone-50 transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold rounded-full bg-white text-stone-800 border border-stone-300 hover:bg-stone-50 transition-colors whitespace-nowrap"
             >
               <MessageCircle className="w-4 h-4 text-emerald-600" />
               Konfirmasi WA

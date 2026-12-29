@@ -22,13 +22,14 @@ export function QuotaBar({
   const barColor = isExhausted
     ? 'bg-stone-400'
     : isLow
-      ? 'bg-[#F97316]'
-      : 'bg-[#0EA5E9]';
+      ? 'bg-warn'
+      : 'bg-primary';
+  const trackColor = isExhausted ? 'bg-stone-200' : isLow ? 'bg-warn/20' : 'bg-leaf-100';
 
   const statusTextClass = isExhausted
     ? 'text-stone-500'
     : isLow
-      ? 'text-[#EA580C] font-semibold'
+      ? 'text-warn-ink font-semibold'
       : 'text-stone-700 font-medium';
 
   return (
@@ -40,7 +41,7 @@ export function QuotaBar({
         </span>
       </div>
       <div
-        className="w-full h-2 bg-stone-200/80 rounded-full overflow-hidden"
+        className={cn('w-full h-2 rounded-full overflow-hidden', trackColor)}
         role="progressbar"
         aria-valuenow={safeBooked}
         aria-valuemin={0}

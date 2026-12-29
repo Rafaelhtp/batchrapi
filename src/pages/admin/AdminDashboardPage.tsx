@@ -1,16 +1,28 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Search, Settings, ShoppingCart } from 'lucide-react';
+import {
+  ArrowRight,
+  CalendarClock,
+  ClipboardList,
+  CreditCard,
+  Search,
+  Settings,
+  ShoppingCart,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { OrderSource, OrderStatus } from '../../lib/types';
+import type { BatchListItem, OrderSource, OrderStatus } from '../../lib/types';
 import {
+  cn,
   formatDateTimeWIB,
   formatRupiah,
   ORDER_STATUS_META,
 } from '../../lib/utils';
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
+import { QuotaGauge, RevenueByBatch } from '../../components/domain/DashboardCharts';
 import { Button, Dialog, Input, Label, Skeleton, Textarea } from '../../components/ui/primitives';
 
 interface DashboardSummary {
@@ -60,11 +72,72 @@ interface StoreData {
   bank_info: string;
 }
 
+function KpiCard({
+  icon: Icon,
+  label,
+  value,
+  note,
+  to,
+  dark = false,
+  warn = false,
+  wide = false,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: React.ReactNode;
+  note: string;
+  to?: string;
+  dark?: boolean;
+  warn?: boolean;
+  /** Selebar dua kolom di HP */
+  wide?: boolean;
+}) {
+  const className = cn(
+    'rounded-xl border p-5 flex flex-col transition-colors',
+    wide && 'col-span-2 sm:col-span-1',
+    dark ? 'bg-primary border-primary text-white' : 'bg-white border-stone-200 text-stone-950',
+    to && 'hover:border-leaf-300',
+  );
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <span className={cn('text-sm leading-snug', dark ? 'text-leaf-100' : 'text-stone-600')}>{label}</span>
+        <span
+          className={cn(
+            'w-9 h-9 rounded-full flex items-center justify-center shrink-0',
+            dark ? 'bg-white/15' : warn ? 'bg-warn/15 text-warn-ink' : 'bg-leaf-100 text-primary',
+          )}
+        >
+          <Icon className="w-4 h-4" aria-hidden="true" />
+        </span>
+      </div>
+      <div className={cn('text-3xl font-bold tabular-nums mt-auto pt-2', warn && 'text-warn-ink')}>{value}</div>
+      <div
+        className={cn(
+          'text-xs mt-1.5 flex items-center gap-1',
+          dark ? 'text-leaf-100' : to ? 'text-primary font-semibold' : 'text-stone-500',
+        )}
+      >
+        {note}
+        {to && <ArrowRight className="w-3 h-3" aria-hidden="true" />}
+      </div>
+    </>
+  );
+  return to ? (
+    <Link to={to} className={className}>
+      {content}
+    </Link>
+  ) : (
+    <div className={className}>{content}</div>
+  );
+}
+
 export function AdminDashboardPage() {
   const { user, refreshUser } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [activeSL, setActiveSL] = useState<ActiveShoppingList | null>(null);
   const [orders, setOrders] = useState<DashboardOrderRow[]>([]);
+  const [batches, setBatches] = useState<BatchListItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -76,14 +149,18 @@ export function AdminDashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const res = await apiFetch<{
-        summary: DashboardSummary;
-        activeShoppingList: ActiveShoppingList | null;
-        orders: DashboardOrderRow[];
-      }>('/api/admin/dashboard');
+      const [res, batchRes] = await Promise.all([
+        apiFetch<{
+          summary: DashboardSummary;
+          activeShoppingList: ActiveShoppingList | null;
+          orders: DashboardOrderRow[];
+        }>('/api/admin/dashboard'),
+        apiFetch<{ batches: BatchListItem[] }>('/api/admin/batches'),
+      ]);
       setSummary(res.summary);
       setActiveSL(res.activeShoppingList);
       setOrders(res.orders);
+      setBatches(batchRes.batches);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memuat dashboard.');
     } finally {
@@ -148,7 +225,7 @@ export function AdminDashboardPage() {
 
   return (
     <AdminLayout
-      title="Dashboard Operasional UMKM"
+      title="Ringkasan"
       subtitle="Pantau jadwal PO, verifikasi pembayaran, dan kebutuhan belanja bahan baku."
       action={
         <div className="flex items-center gap-2">
@@ -158,7 +235,7 @@ export function AdminDashboardPage() {
           </Button>
           <Link
             to="/admin/batches"
-            className="inline-flex items-center h-9 px-3.5 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold hover:bg-[#0284C7]"
+            className="inline-flex items-center h-9 px-3.5 rounded-full bg-primary text-white text-xs font-semibold hover:bg-primary-hover"
           >
             Kelola PO
           </Link>
@@ -166,63 +243,59 @@ export function AdminDashboardPage() {
       }
     >
       {loading || !summary ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-24" />
+            <Skeleton key={i} className="h-32 rounded-xl" />
           ))}
         </div>
       ) : (
         <>
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <div className="text-xs text-stone-500">Order Masuk Hari Ini</div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-stone-950 mt-1">
-                {summary.orders_today}
-              </div>
-              <div className="text-[11px] text-stone-400 mt-1">Pesanan aktif terbaru</div>
-            </div>
-
-            <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <div className="text-xs text-stone-500">Total Pembayaran Masuk</div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
-                {formatRupiah(summary.total_revenue)}
-              </div>
-              <div className="text-[11px] text-stone-400 mt-1">Akumulasi DP &amp; pelunasan terverifikasi</div>
-            </div>
-
-            <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <div className="text-xs text-stone-500">Kuota PO Aktif</div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-stone-950 mt-1">
-                {summary.quota_used}{' '}
-                <span className="text-sm font-normal text-stone-400">/ {summary.quota_total}</span>
-              </div>
-              <div className="text-[11px] text-stone-400 mt-1">Terpesan di seluruh PO aktif</div>
-            </div>
-
-            <Link
+          {/* Ringkasan angka */}
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+            <KpiCard
+              dark
+              wide
+              icon={Wallet}
+              label="Total Pembayaran Masuk"
+              value={formatRupiah(summary.total_revenue)}
+              note="DP dan pelunasan terverifikasi"
+            />
+            <KpiCard
+              icon={ClipboardList}
+              label="Order Masuk Hari Ini"
+              value={summary.orders_today}
+              note="Tidak termasuk yang dibatalkan"
+            />
+            <KpiCard
+              icon={CalendarClock}
+              label="PO Sedang Buka"
+              value={batches.filter((b) => b.status === 'open').length}
+              note="Lihat jadwal PO"
+              to="/admin/batches"
+            />
+            <KpiCard
+              wide
+              icon={CreditCard}
+              label="Menunggu Verifikasi Bayar"
+              value={summary.pending_payments}
+              note="Buka antrean verifikasi"
               to="/admin/payments"
-              className="bg-white border border-stone-200 hover:border-[#F97316] rounded-xl p-4 transition-colors block"
-            >
-              <div className="text-xs text-stone-500">Menunggu Verifikasi Bayar</div>
-              <div
-                className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
-                  summary.pending_payments > 0 ? 'text-[#EA580C]' : 'text-stone-950'
-                }`}
-              >
-                {summary.pending_payments}
-              </div>
-              <div className="text-[11px] text-[#0EA5E9] font-semibold mt-1">
-                Buka antrean verifikasi →
-              </div>
-            </Link>
+              warn={summary.pending_payments > 0}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2 grid grid-cols-1 min-w-0">
+              <RevenueByBatch batches={batches} />
+            </div>
+            <QuotaGauge used={summary.quota_used} total={summary.quota_total} />
           </div>
 
           {/* Active Shopping List Banner */}
           {activeSL && (
             <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-lg bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-warn/15 text-warn-ink flex items-center justify-center shrink-0">
                   <ShoppingCart className="w-5 h-5" />
                 </div>
                 <div>
@@ -231,7 +304,7 @@ export function AdminDashboardPage() {
                   </div>
                   <div className="text-sm font-bold text-stone-900 mt-0.5">
                     {activeSL.batch_name} — {activeSL.deficit_count} bahan kurang stok (estimasi{' '}
-                    <span className="font-mono tabular-nums text-[#EA580C]">
+                    <span className="font-mono tabular-nums text-warn-ink">
                       {formatRupiah(activeSL.total_estimated_cost)}
                     </span>
                     )
@@ -240,7 +313,7 @@ export function AdminDashboardPage() {
               </div>
               <Link
                 to={`/admin/batches/${activeSL.batch_id}/shopping-list`}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-primary text-white text-xs font-semibold hover:bg-primary-hover whitespace-nowrap shrink-0"
               >
                 Lihat Daftar Belanja
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -305,7 +378,7 @@ export function AdminDashboardPage() {
                       return (
                         <tr key={ord.id} className="hover:bg-stone-50">
                           <td className="py-3 px-4">
-                            <div className="font-mono font-bold text-xs text-stone-900">{ord.code}</div>
+                            <div className="font-mono font-bold text-xs text-stone-900 whitespace-nowrap">{ord.code}</div>
                             <div className="text-xs text-stone-600">
                               {ord.buyer_name}
                               {ord.source === 'whatsapp' && (
@@ -314,12 +387,12 @@ export function AdminDashboardPage() {
                             </div>
                           </td>
                           <td className="py-3 px-4 text-xs text-stone-700 max-w-[200px] truncate">
-                            <Link to={`/admin/batches/${ord.batch_id}`} className="hover:text-[#0EA5E9]">
+                            <Link to={`/admin/batches/${ord.batch_id}`} className="hover:text-primary">
                               {ord.batch_name}
                             </Link>
                           </td>
                           <td className="py-3 px-4">
-                            <span className={`text-xs font-bold ${meta.textClass}`}>{meta.label}</span>
+                            <span className={`status-pill ${meta.textClass}`}>{meta.label}</span>
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-xs whitespace-nowrap">
                             <div className="font-bold text-stone-900">{formatRupiah(ord.paid_amount)}</div>
@@ -331,7 +404,7 @@ export function AdminDashboardPage() {
                           <td className="py-3 px-4 text-right">
                             <Link
                               to={`/orders/${ord.id}`}
-                              className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                              className="text-xs font-semibold text-primary hover:underline whitespace-nowrap"
                             >
                               Detail
                             </Link>

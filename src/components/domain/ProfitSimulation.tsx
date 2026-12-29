@@ -42,7 +42,7 @@ export function ProfitSimulation({
     <section className="space-y-3 border-t border-stone-200 pt-4" aria-labelledby="sim-title">
       <div>
         <h3 id="sim-title" className="flex items-center gap-1.5 text-sm font-bold text-stone-900">
-          <TrendingUp className="w-4 h-4 text-[#F97316]" />
+          <TrendingUp className="w-4 h-4 text-warn" />
           Simulasi Anti-Boncos
         </h3>
         <p className="text-xs text-stone-500 mt-0.5">Cek untung-rugi sebelum PO dibuka.</p>

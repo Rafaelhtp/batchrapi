@@ -157,7 +157,7 @@ export function CheckoutPage() {
       </Link>
 
       <div>
-        <h1 className="text-2xl font-extrabold text-stone-950">Checkout Pre-Order</h1>
+        <h1 className="font-display text-3xl text-stone-950">Checkout Pre-Order</h1>
         <p className="text-sm text-stone-500 mt-1">
           {batch.store_name} · {batch.name}
         </p>
@@ -187,12 +187,12 @@ export function CheckoutPage() {
                 onClick={() => setPaymentMode('dp')}
                 className={`p-4 rounded-xl border text-left transition-colors ${
                   paymentMode === 'dp'
-                    ? 'bg-sky-50/70 border-[#0EA5E9] ring-1 ring-[#0EA5E9]'
+                    ? 'bg-leaf-50/70 border-primary ring-1 ring-primary'
                     : 'bg-white border-stone-200 hover:border-stone-300'
                 }`}
               >
                 <div className="text-sm font-bold text-stone-900">Bayar DP {batch.dp_percentage}%</div>
-                <div className="text-base font-extrabold font-mono tabular-nums text-[#0284C7] mt-1">
+                <div className="text-base font-extrabold font-mono tabular-nums text-primary-hover mt-1">
                   {formatRupiah(dpAmount)}
                 </div>
                 <div className="text-xs text-stone-500 mt-1">
@@ -205,7 +205,7 @@ export function CheckoutPage() {
                 onClick={() => setPaymentMode('full')}
                 className={`p-4 rounded-xl border text-left transition-colors ${
                   paymentMode === 'full'
-                    ? 'bg-sky-50/70 border-[#0EA5E9] ring-1 ring-[#0EA5E9]'
+                    ? 'bg-leaf-50/70 border-primary ring-1 ring-primary'
                     : 'bg-white border-stone-200 hover:border-stone-300'
                 }`}
               >
@@ -284,7 +284,7 @@ export function CheckoutPage() {
                 <span className="font-bold text-stone-900">
                   {paymentMode === 'dp' ? `Bayar Sekarang (DP ${batch.dp_percentage}%)` : 'Bayar Sekarang (Lunas)'}
                 </span>
-                <span className="text-xl font-extrabold font-mono tabular-nums text-[#0284C7]">
+                <span className="text-xl font-extrabold font-mono tabular-nums text-primary-hover">
                   {formatRupiah(amountDueNow)}
                 </span>
               </div>
