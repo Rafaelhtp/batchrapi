@@ -96,6 +96,12 @@ export const createBatchSchema = z.object({
   pickupEnd: z.string().datetime({ offset: true }),
   maxQuota: z.number().int().positive('Kuota maksimal harus > 0'),
   dpPercentage: z.number().int().min(10).max(90).default(50),
+  dpDeadlineHours: z
+    .number()
+    .int('Batas waktu bayar harus bilangan bulat')
+    .min(1, 'Batas waktu bayar minimal 1 jam')
+    .max(168, 'Batas waktu bayar maksimal 168 jam (7 hari)')
+    .default(24),
   notes: z.string().trim().max(600).optional().default(''),
   costs: operatingCostsSchema.optional().default({ utilities: 0, labor: 0, other: 0 }),
   products: z
@@ -132,22 +138,44 @@ export const updateBatchSchema = z.object({
   notes: z.string().trim().max(600).default(''),
 });
 
+const orderItemsField = z
+  .array(
+    z.object({
+      batchProductId: z.number().int().positive(),
+      qty: z.number().int().positive(),
+    }),
+  )
+  .min(1, 'Minimal 1 produk dipesan');
+
 export const checkoutSchema = z.object({
   batchId: z.number().int().positive(),
   pickupSlotId: z.number().int().positive(),
   paymentMode: z.enum(['dp', 'full']),
-  items: z
-    .array(
-      z.object({
-        batchProductId: z.number().int().positive(),
-        qty: z.number().int().positive(),
-      }),
-    )
-    .min(1, 'Minimal 1 produk dipesan'),
+  items: orderItemsField,
   buyerNote: z.string().trim().max(400).optional().default(''),
   proofUrl: z.string().trim().max(500).optional(),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
 });
+
+/** Menyeragamkan 0812..., 812..., dan +62 812-... menjadi 62812... */
+const whatsappPhoneField = z
+  .string()
+  .trim()
+  .regex(/^[0-9+\-\s().]+$/, 'Nomor WhatsApp hanya boleh berisi angka')
+  .transform((raw) => raw.replace(/\D/g, '').replace(/^0+/, '62').replace(/^8/, '628'))
+  .refine((digits) => /^\d{10,15}$/.test(digits), 'Nomor WhatsApp tidak valid. Contoh: 081234567890');
+
+export const whatsappOrderSchema = z.object({
+  customerName: z.string().trim().min(2, 'Nama pembeli minimal 2 karakter').max(100),
+  customerPhone: whatsappPhoneField,
+  pickupSlotId: z.number().int().positive('Pilih slot pengambilan'),
+  items: orderItemsField,
+  note: z.string().trim().max(400).optional().default(''),
+  received: z.enum(['none', 'dp', 'full']).default('none'),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+});
+
+export const recordPaymentSchema = z.object({ kind: z.enum(['dp', 'full']) });
 
 export const submitPaymentSchema = z.object({
   type: z.enum(['dp', 'settlement']),

@@ -26,7 +26,7 @@
 7. `batches` — siklus Open PO (`open`, `closed`, `production`, `done`), kuota maksimal & terpesan
 8. `batch_products` — alokasi kuota & harga khusus per produk di dalam batch
 9. `pickup_slots` — jendela jam pengambilan & kapasitas per slot
-10. `orders` — pesanan dengan `code` unik, `pickup_code` 6 karakter unik, `idempotency_key`, dan nominal Rupiah bulat
+10. `orders` — pesanan dengan `code` unik, `pickup_code` 6 karakter unik, `idempotency_key`, nominal Rupiah bulat, batas waktu bayar (`payment_due_at`), dan asal pesanan (`source`: `app` atau `whatsapp`)
 11. `order_items` — rincian produk per pesanan
 12. `payments` — buku besar DP & pelunasan (`pending`, `verified`, `rejected`) dengan bukti transfer
 13. `shopping_lists` — snapshot daftar belanja BoM yang auditable
@@ -54,6 +54,12 @@
           ├─► Jika kuota tersisa == 0 ──► AUTO-SET batch.status = 'closed'
           └─► COMMIT + Notifikasi Admin UMKM
 ```
+
+### Pesanan WhatsApp & Batas Waktu DP
+- **Input pesanan WhatsApp**: penjual mencatat nama, nomor, dan pesanan dari halaman **Kelola PO**. Pembeli tidak perlu akun. Pesanan memakai checkout atomik yang sama, jadi kuota dan slotnya ikut terkunci. `orders.buyer_id` berisi akun penjual yang mencatat; data pembeli ada di `customer_name` dan `customer_phone`.
+- **Batas waktu DP**: diatur per PO (`batches.dp_deadline_hours`, default 24 jam). Pesanan yang lewat batas dibatalkan pada permintaan API berikutnya, sebelum data kuota dibaca, lalu kuota produk, PO, dan slotnya dikembalikan.
+- **Tidak ikut dibatalkan**: pesanan dengan bukti transfer yang masih menunggu verifikasi, dan pesanan lama tanpa `payment_due_at`. Jika bukti ditolak, pembeli punya waktu minimal 3 jam (atau sesuai batas PO jika lebih pendek) untuk mengunggah ulang.
+- **PO dibuka lagi** jika tertutup karena kuota habis lalu kuotanya kembali, selama waktu tutup belum lewat dan daftar belanja belum dibuat.
 
 ### Alur BoM Engine (Daftar Belanja Otomatis)
 ```

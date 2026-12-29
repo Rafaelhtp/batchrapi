@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../lib/api';
 import type { OrderDetail, OrderItemSummary, PaymentRecord } from '../lib/types';
 import {
+  buildCustomerOrderLink,
   buildWhatsAppLink,
   formatDateTimeWIB,
   formatDateWIB,
@@ -18,6 +19,7 @@ import { FoodImage } from '../components/domain/FoodImage';
 import { OrderStatusTimeline } from '../components/domain/OrderStatusTimeline';
 import { PaymentUploader } from '../components/domain/PaymentUploader';
 import { PickupCodeModal } from '../components/domain/PickupCodeModal';
+import { RecordPaymentPanel } from '../components/domain/RecordPaymentPanel';
 import { Button, EmptyState, Input, Label, Skeleton } from '../components/ui/primitives';
 
 export function OrderDetailPage() {
@@ -93,7 +95,8 @@ export function OrderDetailPage() {
 
   const remaining = Math.max(0, order.total_amount - order.paid_amount);
   const statusMeta = ORDER_STATUS_META[order.status];
-  const isBuyer = user?.id === order.buyer_id;
+  const isWhatsApp = order.source === 'whatsapp';
+  const isBuyer = !isWhatsApp && user?.id === order.buyer_id;
 
   // Determine next allowed payment type based on strict business rule #4
   const nextPaymentType: 'dp' | 'settlement' | null =
@@ -144,7 +147,9 @@ export function OrderDetailPage() {
     }
   };
 
-  const waShareHref = order.store_whatsapp
+  const waShareHref = isWhatsApp
+    ? buildCustomerOrderLink(order, items)
+    : order.store_whatsapp
     ? buildWhatsAppLink(
         order.store_whatsapp,
         `Halo ${order.store_name}, ini konfirmasi pesanan saya di BatchRapi:\nKode Order: ${order.code}\nKode Pickup: ${order.pickup_code}\nStatus: ${statusMeta.label}\nTotal: ${formatRupiah(order.total_amount)}`,
@@ -175,7 +180,7 @@ export function OrderDetailPage() {
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
             >
               <MessageCircle className="w-4 h-4 text-emerald-600" />
-              Share ke WhatsApp
+              {isWhatsApp ? 'Kirim ke Pembeli' : 'Share ke WhatsApp'}
             </a>
           )}
         </div>
@@ -192,6 +197,11 @@ export function OrderDetailPage() {
               <span aria-hidden="true">·</span>
               <span>{formatDateTimeWIB(order.created_at)}</span>
             </div>
+            {isWhatsApp && (
+              <p className="text-xs text-stone-600 mt-1">
+                Pesanan WhatsApp dari <strong>{order.buyer_name}</strong> ({order.buyer_phone})
+              </p>
+            )}
             <h1 className="text-xl sm:text-2xl font-extrabold text-stone-950 mt-1">
               {order.batch_name}
             </h1>
@@ -221,6 +231,14 @@ export function OrderDetailPage() {
         </div>
 
         <OrderStatusTimeline status={order.status} paymentMode={order.payment_mode} />
+        {order.status === 'cancelled' &&
+          order.paid_amount === 0 &&
+          order.payment_due_at &&
+          Date.parse(order.payment_due_at) <= Date.now() && (
+            <p className="text-xs text-stone-600">
+              Batas waktu pembayarannya sudah lewat pada {formatDateTimeWIB(order.payment_due_at)}.
+            </p>
+          )}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -258,7 +276,7 @@ export function OrderDetailPage() {
           <section className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
             <h2 className="text-base font-bold text-stone-900">Riwayat Pembayaran</h2>
             {payments.length === 0 ? (
-              <p className="text-sm text-stone-500">Belum ada bukti pembayaran yang diunggah.</p>
+              <p className="text-sm text-stone-500">Belum ada pembayaran.</p>
             ) : (
               <div className="divide-y divide-stone-100">
                 {payments.map((p) => {
@@ -266,13 +284,15 @@ export function OrderDetailPage() {
                   return (
                     <div key={p.id} className="py-3 flex items-start justify-between gap-4">
                       <div className="flex items-start gap-3 min-w-0">
-                        <a href={p.proof_url} target="_blank" rel="noopener noreferrer" className="shrink-0">
-                          <FoodImage
-                            src={p.proof_url}
-                            alt="Bukti pembayaran"
-                            className="w-14 h-14 rounded-lg border border-stone-200"
-                          />
-                        </a>
+                        {p.proof_url && (
+                          <a href={p.proof_url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                            <FoodImage
+                              src={p.proof_url}
+                              alt="Bukti pembayaran"
+                              className="w-14 h-14 rounded-lg border border-stone-200"
+                            />
+                          </a>
+                        )}
                         <div className="min-w-0 space-y-0.5">
                           <div className="text-sm font-bold text-stone-900">
                             {p.type === 'dp' ? 'Pembayaran DP' : 'Pelunasan'} ·{' '}
@@ -283,8 +303,8 @@ export function OrderDetailPage() {
                           </div>
                           {p.note && <p className="text-xs text-stone-600">{p.note}</p>}
                           <div className="text-[11px] text-stone-400">
-                            Diunggah {formatDateTimeWIB(p.created_at)}
-                            {p.verified_at ? ` · Diproses ${formatDateTimeWIB(p.verified_at)}` : ''}
+                            {p.proof_url ? 'Diunggah' : 'Dicatat'} {formatDateTimeWIB(p.created_at)}
+                            {p.proof_url && p.verified_at ? ` · Diproses ${formatDateTimeWIB(p.verified_at)}` : ''}
                           </div>
                         </div>
                       </div>
@@ -308,7 +328,9 @@ export function OrderDetailPage() {
               </div>
             )}
 
-            {!isBuyer ? (
+            {isWhatsApp ? (
+              <RecordPaymentPanel order={order} onRecorded={loadOrder} />
+            ) : !isBuyer ? (
               <p className="text-xs text-stone-500">
                 Anda melihat halaman ini sebagai Admin UMKM. Untuk memverifikasi bukti transfer, buka halaman{' '}
                 <Link to="/admin/payments" className="text-[#0EA5E9] font-semibold underline">
@@ -343,6 +365,13 @@ export function OrderDetailPage() {
                     {formatRupiah(expectedPaymentAmount)}
                   </div>
                 </div>
+
+                {order.status === 'pending_payment' && order.payment_due_at && (
+                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    Unggah bukti sebelum <strong>{formatDateTimeWIB(order.payment_due_at)}</strong>. Lewat dari itu
+                    pesanan batal otomatis dan kuotanya dilepas.
+                  </p>
+                )}
 
                 <PaymentUploader
                   value={proofUrl}

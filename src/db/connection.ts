@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS batches (
   cost_utilities INTEGER NOT NULL DEFAULT 0 CHECK (cost_utilities >= 0),
   cost_labor INTEGER NOT NULL DEFAULT 0 CHECK (cost_labor >= 0),
   cost_other INTEGER NOT NULL DEFAULT 0 CHECK (cost_other >= 0),
+  dp_deadline_hours INTEGER NOT NULL DEFAULT 24 CHECK (dp_deadline_hours > 0),
+  closed_by_quota INTEGER NOT NULL DEFAULT 0 CHECK (closed_by_quota IN (0, 1)),
   created_at TEXT NOT NULL
 );
 
@@ -127,6 +129,10 @@ CREATE TABLE IF NOT EXISTS orders (
   pickup_code TEXT NOT NULL UNIQUE,
   buyer_note TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT UNIQUE,
+  source TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'whatsapp')),
+  customer_name TEXT,
+  customer_phone TEXT,
+  payment_due_at TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -212,6 +218,16 @@ export function migrateDatabase(db: DB) {
     if (addedOther && hasColumn('batches', 'fixed_cost')) {
       db.exec('UPDATE batches SET cost_other = fixed_cost');
     }
+
+    // Batas waktu DP. Pesanan lama tidak punya payment_due_at, jadi tidak ikut dibatalkan otomatis.
+    addColumn('batches', 'dp_deadline_hours', 'INTEGER NOT NULL DEFAULT 24 CHECK (dp_deadline_hours > 0)');
+    addColumn('batches', 'closed_by_quota', 'INTEGER NOT NULL DEFAULT 0 CHECK (closed_by_quota IN (0, 1))');
+    addColumn('orders', 'payment_due_at', 'TEXT');
+    // Pesanan WhatsApp: buyer_id berisi akun penjual yang mencatat, data pembeli ada di customer_*.
+    addColumn('orders', 'source', "TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'whatsapp'))");
+    addColumn('orders', 'customer_name', 'TEXT');
+    addColumn('orders', 'customer_phone', 'TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_orders_payment_due ON orders(status, payment_due_at)');
   }).immediate();
 }
 

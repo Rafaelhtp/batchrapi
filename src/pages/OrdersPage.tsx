@@ -144,7 +144,12 @@ export function OrdersPage() {
                     <div className="text-xs text-stone-600">
                       {order.items?.map((i) => `${i.qty}× ${i.product_name}`).join(', ')}
                     </div>
-                    {remaining > 0 && order.pickup_start && (
+                    {order.status === 'pending_payment' && order.payment_due_at && !hasPendingPayment && (
+                      <div className="text-xs text-amber-700 font-medium">
+                        Bayar sebelum {formatDateTimeWIB(order.payment_due_at)} agar pesanan tidak batal otomatis.
+                      </div>
+                    )}
+                    {order.status !== 'cancelled' && remaining > 0 && order.pickup_start && (
                       <div className="text-xs text-[#EA580C] font-medium">
                         Sisa tagihan {formatRupiah(remaining)} · Batas pelunasan sebelum{' '}
                         {formatDateTimeWIB(order.pickup_start)}

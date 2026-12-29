@@ -17,10 +17,14 @@ import { unitCostFromPack } from '../lib/profit.ts';
 import { getBatchBreakEven } from './breakEven.ts';
 import {
   atomicCheckout,
+  cancelOrder,
+  createWhatsAppOrder,
   DomainError,
   ensureClosingSoonNotifications,
+  expireUnpaidOrders,
   generateShoppingList,
   getShoppingListGaps,
+  recordPayment,
   submitPayment,
   verifyPayment,
   verifyPickupCode,
@@ -39,10 +43,12 @@ import {
   updateBatchStatusSchema,
   estimatedCostSchema,
   operatingCostsSchema,
+  recordPaymentSchema,
   updateOrderStatusSchema,
   uploadImageSchema,
   verifyPaymentSchema,
   verifyPickupSchema,
+  whatsappOrderSchema,
 } from './validation.ts';
 
 function slugify(value: string): string {
@@ -114,6 +120,16 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
+
+  // Batalkan pesanan yang lewat batas bayar sebelum melayani permintaan, jadi kuota yang tampil selalu terbaru.
+  router.use((_req, _res, next) => {
+    try {
+      expireUnpaidOrders(db);
+    } catch (err) {
+      console.error('[Batas waktu bayar]', err);
+    }
+    next();
+  });
 
   // ==================== HEALTH ====================
   router.get('/health', (_req, res) => {
@@ -400,7 +416,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       const batch = db
         .prepare(
           `SELECT b.id, b.store_id, b.name, b.open_at, b.close_at, b.pickup_start, b.pickup_end,
-                  b.max_quota, b.booked_quota, b.dp_percentage, b.status, b.notes,
+                  b.max_quota, b.booked_quota, b.dp_percentage, b.dp_deadline_hours, b.status, b.notes,
                   s.name as store_name, s.slug as store_slug, s.city as store_city,
                   s.whatsapp as store_whatsapp, s.bank_info as store_bank_info, s.description as store_description
            FROM batches b
@@ -468,7 +484,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare(
           `SELECT o.id, o.batch_id, o.code, o.status, o.payment_mode,
                   o.total_amount, o.dp_amount, o.paid_amount,
-                  o.pickup_slot_id, o.pickup_code, o.buyer_note, o.created_at,
+                  o.pickup_slot_id, o.pickup_code, o.buyer_note, o.payment_due_at, o.created_at,
                   b.name as batch_name, b.close_at as batch_close_at, b.pickup_start, b.pickup_end,
                   s.name as store_name, s.slug as store_slug, s.whatsapp as store_whatsapp, s.bank_info as store_bank_info,
                   ps.start_time as slot_start, ps.end_time as slot_end
@@ -476,7 +492,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
            JOIN batches b ON b.id = o.batch_id
            JOIN stores s ON s.id = b.store_id
            JOIN pickup_slots ps ON ps.id = o.pickup_slot_id
-           WHERE o.buyer_id = ?
+           WHERE o.buyer_id = ? AND o.source = 'app'
            ORDER BY o.created_at DESC`,
         )
         .all(req.authUser!.id) as Array<Record<string, unknown>>;
@@ -518,8 +534,9 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare(
           `SELECT o.id, o.batch_id, o.buyer_id, o.code, o.status, o.payment_mode,
                   o.total_amount, o.dp_amount, o.paid_amount,
-                  o.pickup_slot_id, o.pickup_code, o.buyer_note, o.created_at,
-                  u.name as buyer_name, u.phone as buyer_phone, u.email as buyer_email,
+                  o.pickup_slot_id, o.pickup_code, o.buyer_note, o.source, o.payment_due_at, o.created_at,
+                  COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone,
+                  CASE o.source WHEN 'app' THEN u.email END as buyer_email,
                   b.name as batch_name, b.close_at as batch_close_at, b.pickup_start, b.pickup_end,
                   s.id as store_id, s.owner_id as store_owner_id, s.name as store_name, s.slug as store_slug,
                   s.whatsapp as store_whatsapp, s.bank_info as store_bank_info, s.city as store_city,
@@ -705,8 +722,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
 
       const recentOrders = db
         .prepare(
-          `SELECT o.id, o.code, o.status, o.payment_mode, o.total_amount, o.paid_amount, o.pickup_code, o.created_at,
-                  u.name as buyer_name, u.phone as buyer_phone,
+          `SELECT o.id, o.code, o.status, o.payment_mode, o.total_amount, o.paid_amount, o.pickup_code, o.source, o.created_at,
+                  COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone,
                   b.id as batch_id, b.name as batch_name,
                   ps.start_time as slot_start, ps.end_time as slot_end
            FROM orders o
@@ -1142,8 +1159,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
             `INSERT INTO batches (
               store_id, name, open_at, close_at, pickup_start, pickup_end,
               max_quota, booked_quota, dp_percentage, status, notes,
-              cost_utilities, cost_labor, cost_other, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'open', ?, ?, ?, ?, ?)`,
+              cost_utilities, cost_labor, cost_other, dp_deadline_hours, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'open', ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             storeId,
@@ -1158,6 +1175,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
             d.costs.utilities,
             d.costs.labor,
             d.costs.other,
+            d.dpDeadlineHours,
             new Date().toISOString(),
           );
         const batchId = Number(bRes.lastInsertRowid);
@@ -1222,7 +1240,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
 
       const orders = db
         .prepare(
-          `SELECT o.*, u.name as buyer_name, u.phone as buyer_phone,
+          `SELECT o.*, COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone,
                   ps.start_time as slot_start, ps.end_time as slot_end
            FROM orders o
            JOIN users u ON u.id = o.buyer_id
@@ -1294,7 +1312,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     }
     try {
       const upd = db
-        .prepare('UPDATE batches SET status = ? WHERE id = ? AND store_id = ?')
+        .prepare('UPDATE batches SET status = ?, closed_by_quota = 0 WHERE id = ? AND store_id = ?')
         .run(parsed.data.status, batchId, req.authUser!.storeId);
       if (upd.changes === 0) {
         res.status(404).json({ error: 'PO tidak ditemukan.' });
@@ -1387,6 +1405,33 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   });
 
   // ==================== ADMIN ORDERS & PAYMENTS ====================
+  router.post('/admin/batches/:id/whatsapp-orders', requireAdmin, (req: AuthedRequest, res) => {
+    const parsed = whatsappOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendZodError(res, parsed.error);
+      return;
+    }
+    try {
+      const result = createWhatsAppOrder(db, req.authUser!.id, { ...parsed.data, batchId: Number(req.params.id) });
+      res.status(result.replayed ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  router.post('/admin/orders/:id/record-payment', requireAdmin, (req: AuthedRequest, res) => {
+    const parsed = recordPaymentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendZodError(res, parsed.error);
+      return;
+    }
+    try {
+      res.json(recordPayment(db, req.authUser!.id, Number(req.params.id), parsed.data.kind));
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
   router.patch('/admin/orders/:id/status', requireAdmin, (req: AuthedRequest, res) => {
     const orderId = Number(req.params.id);
     const parsed = updateOrderStatusSchema.safeParse(req.body);
@@ -1398,17 +1443,22 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     try {
       const order = db
         .prepare(
-          `SELECT o.id, o.code, o.buyer_id, o.status, o.pickup_code, b.store_id
+          `SELECT o.id, o.code, o.buyer_id, o.source, o.status, o.pickup_code, b.store_id
            FROM orders o
            JOIN batches b ON b.id = o.batch_id
            WHERE o.id = ? AND b.store_id = ?`,
         )
         .get(orderId, req.authUser!.storeId) as
-        | { id: number; code: string; buyer_id: number; status: string; pickup_code: string; store_id: number }
+        | { id: number; code: string; buyer_id: number; source: string; status: string; pickup_code: string; store_id: number }
         | undefined;
 
       if (!order) {
         res.status(404).json({ error: 'Pesanan tidak ditemukan.' });
+        return;
+      }
+
+      if (order.status === 'cancelled') {
+        res.status(409).json({ error: 'Pesanan ini sudah dibatalkan.' });
         return;
       }
 
@@ -1417,9 +1467,16 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         return;
       }
 
-      db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(parsed.data.status, orderId);
+      if (parsed.data.status === 'cancelled') {
+        if (!cancelOrder(db, orderId)) {
+          res.status(409).json({ error: 'Pesanan yang sudah diambil tidak bisa dibatalkan.' });
+          return;
+        }
+      } else {
+        db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(parsed.data.status, orderId);
+      }
 
-      if (parsed.data.status === 'ready') {
+      if (parsed.data.status === 'ready' && order.source === 'app') {
         db.prepare(
           `INSERT INTO notifications (user_id, type, title, message, link, is_read, created_at)
            VALUES (?, 'order_ready', ?, ?, ?, 0, ?)`,
@@ -1445,7 +1502,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare(
           `SELECT p.id, p.order_id, p.type, p.amount, p.proof_url, p.status, p.verified_at, p.note, p.created_at,
                   o.code as order_code, o.status as order_status, o.total_amount, o.paid_amount,
-                  u.name as buyer_name, u.phone as buyer_phone,
+                  COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone,
                   b.id as batch_id, b.name as batch_name
            FROM payments p
            JOIN orders o ON o.id = p.order_id
@@ -1500,7 +1557,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         const orders = db
           .prepare(
             `SELECT o.id, o.code, o.status, o.pickup_code, o.total_amount, o.paid_amount, o.buyer_note,
-                    u.name as buyer_name, u.phone as buyer_phone
+                    COALESCE(o.customer_name, u.name) as buyer_name, COALESCE(o.customer_phone, u.phone) as buyer_phone
              FROM orders o
              JOIN users u ON u.id = o.buyer_id
              WHERE o.pickup_slot_id = ? AND o.status != 'cancelled'

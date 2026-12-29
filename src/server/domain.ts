@@ -68,6 +68,11 @@ export function createNotification(
   ).run(userId, type, title, message, link, createdAt ?? new Date().toISOString());
 }
 
+const addHours = (from: Date, hours: number) => new Date(from.getTime() + hours * 3600 * 1000).toISOString();
+
+// Waktu minimal untuk mengunggah ulang setelah bukti transfer ditolak.
+const REUPLOAD_HOURS = 3;
+
 export interface CheckoutItemInput {
   batchProductId: number;
   qty: number;
@@ -81,6 +86,8 @@ export interface CheckoutInput {
   buyerNote?: string;
   proofUrl?: string;
   idempotencyKey?: string;
+  /** Diisi untuk pesanan WhatsApp yang dicatat penjual; buyerId-nya adalah akun penjual itu. */
+  customer?: { name: string; phone: string };
   now?: Date;
 }
 
@@ -149,7 +156,7 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
     // 2. Load & validate batch status + open/close window
     const batch = db
       .prepare(
-        `SELECT b.id, b.store_id, b.name, b.open_at, b.close_at, b.max_quota, b.booked_quota, b.dp_percentage, b.status,
+        `SELECT b.id, b.store_id, b.name, b.open_at, b.close_at, b.max_quota, b.booked_quota, b.dp_percentage, b.dp_deadline_hours, b.status,
                 s.owner_id
          FROM batches b
          JOIN stores s ON s.id = b.store_id
@@ -165,12 +172,16 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
           max_quota: number;
           booked_quota: number;
           dp_percentage: number;
+          dp_deadline_hours: number;
           status: string;
           owner_id: number;
         }
       | undefined;
 
     if (!batch) {
+      throw new DomainError('PO tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
+    }
+    if (input.customer && batch.owner_id !== buyerId) {
       throw new DomainError('PO tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
     }
 
@@ -304,8 +315,9 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
         `INSERT INTO orders (
           batch_id, buyer_id, code, status, payment_mode,
           total_amount, dp_amount, paid_amount, pickup_slot_id,
-          pickup_code, buyer_note, idempotency_key, created_at
-        ) VALUES (?, ?, ?, 'pending_payment', ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+          pickup_code, buyer_note, idempotency_key,
+          source, customer_name, customer_phone, payment_due_at, created_at
+        ) VALUES (?, ?, ?, 'pending_payment', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         batch.id,
@@ -318,6 +330,10 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
         pickupCode,
         input.buyerNote?.trim() ?? '',
         input.idempotencyKey ?? null,
+        input.customer ? 'whatsapp' : 'app',
+        input.customer?.name ?? null,
+        input.customer?.phone ?? null,
+        addHours(nowDate, batch.dp_deadline_hours),
         nowIso,
       );
 
@@ -385,21 +401,23 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
 
     let batchClosed = false;
     if (updatedBatch.booked_quota >= updatedBatch.max_quota || remainingAnyProduct.cnt === 0) {
-      db.prepare(`UPDATE batches SET status = 'closed' WHERE id = ?`).run(batch.id);
+      db.prepare(`UPDATE batches SET status = 'closed', closed_by_quota = 1 WHERE id = ?`).run(batch.id);
       batchClosed = true;
     }
 
     // 11. Notify store admin
-    const buyer = db.prepare('SELECT name FROM users WHERE id = ?').get(buyerId) as { name: string } | undefined;
-    createNotification(
-      db,
-      batch.owner_id,
-      'new_order',
-      `Pesanan baru ${code}`,
-      `${buyer?.name ?? 'Pembeli'} memesan ${totalQtyRequested} item di ${batch.name}.`,
-      `/admin/batches/${batch.id}`,
-      nowIso,
-    );
+    if (!input.customer) {
+      const buyer = db.prepare('SELECT name FROM users WHERE id = ?').get(buyerId) as { name: string } | undefined;
+      createNotification(
+        db,
+        batch.owner_id,
+        'new_order',
+        `Pesanan baru ${code}`,
+        `${buyer?.name ?? 'Pembeli'} memesan ${totalQtyRequested} item di ${batch.name}.`,
+        `/admin/batches/${batch.id}`,
+        nowIso,
+      );
+    }
 
     return {
       orderId,
@@ -420,6 +438,216 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
   return tx.immediate();
 }
 
+export interface WhatsAppOrderInput {
+  batchId: number;
+  customerName: string;
+  customerPhone: string;
+  pickupSlotId: number;
+  items: CheckoutItemInput[];
+  note?: string;
+  /** Pembayaran yang sudah diterima penjual saat pesanan dicatat */
+  received: 'none' | 'dp' | 'full';
+  idempotencyKey?: string;
+  now?: Date;
+}
+
+/** Pesanan dari chat, dicatat oleh penjual. Memakai checkout yang sama supaya kuota dan slotnya ikut terkunci. */
+export function createWhatsAppOrder(db: DB, adminUserId: number, input: WhatsAppOrderInput): CheckoutResult {
+  const tx = db.transaction((): CheckoutResult => {
+    const order = atomicCheckout(db, adminUserId, {
+      batchId: input.batchId,
+      pickupSlotId: input.pickupSlotId,
+      paymentMode: input.received === 'full' ? 'full' : 'dp',
+      items: input.items,
+      buyerNote: input.note,
+      idempotencyKey: input.idempotencyKey,
+      customer: { name: input.customerName, phone: input.customerPhone },
+      now: input.now,
+    });
+    if (order.replayed || input.received === 'none') return order;
+    const paid = recordPayment(db, adminUserId, order.orderId, input.received);
+    return { ...order, status: paid.orderStatus, paidAmount: paid.paidAmount };
+  });
+  return tx.immediate();
+}
+
+/** Penjual mencatat uang yang sudah ia terima untuk pesanan WhatsApp; tidak perlu bukti transfer. */
+export function recordPayment(db: DB, adminUserId: number, orderId: number, kind: 'dp' | 'full') {
+  const nowIso = new Date().toISOString();
+
+  const tx = db.transaction(() => {
+    const order = db
+      .prepare(
+        `SELECT o.id, o.status, o.source, o.payment_mode, o.total_amount, o.dp_amount, o.paid_amount
+         FROM orders o
+         JOIN batches b ON b.id = o.batch_id
+         JOIN stores s ON s.id = b.store_id
+         WHERE o.id = ? AND s.owner_id = ?`,
+      )
+      .get(orderId, adminUserId) as
+      | {
+          id: number;
+          status: string;
+          source: 'app' | 'whatsapp';
+          payment_mode: 'dp' | 'full';
+          total_amount: number;
+          dp_amount: number;
+          paid_amount: number;
+        }
+      | undefined;
+
+    if (!order) {
+      throw new DomainError('Pesanan tidak ditemukan.', 404, 'ORDER_NOT_FOUND');
+    }
+    if (order.source !== 'whatsapp') {
+      throw new DomainError(
+        'Pembayaran pesanan dari aplikasi diproses lewat Verifikasi Pembayaran.',
+        409,
+        'NOT_WHATSAPP_ORDER',
+      );
+    }
+    if (order.status === 'cancelled') {
+      throw new DomainError('Pesanan yang dibatalkan tidak bisa dibayar.', 409, 'ORDER_CANCELLED');
+    }
+    if (order.status !== 'pending_payment' && order.status !== 'dp_paid') {
+      throw new DomainError('Pesanan ini sudah lunas.', 409, 'ALREADY_PAID');
+    }
+    if (kind === 'dp' && order.status === 'dp_paid') {
+      throw new DomainError('DP pesanan ini sudah dicatat.', 409, 'DP_ALREADY_PAID');
+    }
+
+    const amount = kind === 'dp' ? order.dp_amount : order.total_amount - order.paid_amount;
+    const paidAmount = order.paid_amount + amount;
+    const orderStatus = paidAmount >= order.total_amount ? 'paid' : 'dp_paid';
+
+    if (amount > 0) {
+      db.prepare(
+        `INSERT INTO payments (order_id, type, amount, proof_url, status, verified_by, verified_at, note, created_at)
+         VALUES (?, ?, ?, '', 'verified', ?, ?, 'Dicatat penjual (pesanan WhatsApp)', ?)`,
+      ).run(order.id, kind === 'dp' ? 'dp' : 'settlement', amount, adminUserId, nowIso, nowIso);
+    }
+    db.prepare('UPDATE orders SET paid_amount = ?, status = ? WHERE id = ?').run(paidAmount, orderStatus, order.id);
+
+    return { orderId: order.id, orderStatus, paidAmount, remainingAmount: order.total_amount - paidAmount };
+  });
+
+  return tx.immediate();
+}
+
+/**
+ * Membatalkan pesanan dan mengembalikan kuota produk, kuota PO, serta slot pengambilannya.
+ * PO yang tertutup karena kuota habis dibuka lagi, kecuali sudah lewat waktu tutup atau daftar belanjanya sudah dibuat.
+ * Mengembalikan null jika pesanan memang tidak bisa dibatalkan (sudah batal atau sudah diambil).
+ */
+export function cancelOrder(db: DB, orderId: number, now: Date = new Date()): { batchReopened: boolean } | null {
+  const tx = db.transaction(() => {
+    const cancelled = db
+      .prepare(`UPDATE orders SET status = 'cancelled' WHERE id = ? AND status NOT IN ('cancelled', 'picked_up')`)
+      .run(orderId);
+    if (cancelled.changes !== 1) return null;
+
+    const order = db.prepare('SELECT batch_id, pickup_slot_id FROM orders WHERE id = ?').get(orderId) as {
+      batch_id: number;
+      pickup_slot_id: number;
+    };
+    const items = db.prepare('SELECT batch_product_id, qty FROM order_items WHERE order_id = ?').all(orderId) as Array<{
+      batch_product_id: number;
+      qty: number;
+    }>;
+
+    const releaseProduct = db.prepare('UPDATE batch_products SET booked_qty = MAX(0, booked_qty - ?) WHERE id = ?');
+    for (const item of items) releaseProduct.run(item.qty, item.batch_product_id);
+    db.prepare('UPDATE batches SET booked_quota = MAX(0, booked_quota - ?) WHERE id = ?').run(
+      items.reduce((sum, item) => sum + item.qty, 0),
+      order.batch_id,
+    );
+    db.prepare('UPDATE pickup_slots SET booked_count = MAX(0, booked_count - 1) WHERE id = ?').run(order.pickup_slot_id);
+
+    const batch = db
+      .prepare(
+        `SELECT status, closed_by_quota, close_at,
+                (SELECT COUNT(*) FROM shopping_lists sl WHERE sl.batch_id = b.id) as list_count
+         FROM batches b WHERE id = ?`,
+      )
+      .get(order.batch_id) as { status: string; closed_by_quota: number; close_at: string; list_count: number };
+    const batchReopened =
+      batch.status === 'closed' &&
+      batch.closed_by_quota === 1 &&
+      batch.list_count === 0 &&
+      Date.parse(batch.close_at) > now.getTime();
+    if (batchReopened) {
+      db.prepare(`UPDATE batches SET status = 'open', closed_by_quota = 0 WHERE id = ?`).run(order.batch_id);
+    }
+    return { batchReopened };
+  });
+
+  return tx.immediate();
+}
+
+/**
+ * Membatalkan pesanan yang belum dibayar sampai batas waktunya. Pesanan dengan bukti transfer
+ * yang masih menunggu dicek penjual tidak dibatalkan. Mengembalikan jumlah pesanan yang dibatalkan.
+ */
+export function expireUnpaidOrders(db: DB, now: Date = new Date()): number {
+  const nowIso = now.toISOString();
+  const expired = db
+    .prepare(
+      `SELECT o.id, o.code, o.buyer_id, o.source, o.batch_id, b.name as batch_name, s.owner_id,
+              COALESCE(o.customer_name, u.name) as buyer_name
+       FROM orders o
+       JOIN users u ON u.id = o.buyer_id
+       JOIN batches b ON b.id = o.batch_id
+       JOIN stores s ON s.id = b.store_id
+       WHERE o.status = 'pending_payment'
+         AND o.payment_due_at <= ?
+         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'pending')`,
+    )
+    .all(nowIso) as Array<{
+    id: number;
+    code: string;
+    buyer_id: number;
+    source: 'app' | 'whatsapp';
+    batch_id: number;
+    batch_name: string;
+    owner_id: number;
+    buyer_name: string;
+  }>;
+  if (expired.length === 0) return 0;
+
+  const tx = db.transaction(() => {
+    let count = 0;
+    for (const order of expired) {
+      const result = cancelOrder(db, order.id, now);
+      if (!result) continue;
+      count += 1;
+      if (order.source === 'app') {
+        createNotification(
+          db,
+          order.buyer_id,
+          'order_expired',
+          `Pesanan ${order.code} dibatalkan otomatis`,
+          'Batas waktu pembayaran sudah lewat. Silakan pesan lagi selama kuota masih ada.',
+          `/orders/${order.id}`,
+          nowIso,
+        );
+      }
+      createNotification(
+        db,
+        order.owner_id,
+        'order_expired',
+        `Pesanan ${order.code} dibatalkan otomatis`,
+        `${order.buyer_name} belum membayar sampai batas waktu. Kuota ${order.batch_name} sudah dikembalikan${
+          result.batchReopened ? ' dan PO dibuka lagi' : ''
+        }.`,
+        `/admin/batches/${order.batch_id}`,
+        nowIso,
+      );
+    }
+    return count;
+  });
+  return tx.immediate();
+}
+
 export interface SubmitPaymentInput {
   type: 'dp' | 'settlement';
   amount?: number;
@@ -437,7 +665,7 @@ export function submitPayment(db: DB, buyerId: number, orderId: number, input: S
   const tx = db.transaction(() => {
     const order = db
       .prepare(
-        `SELECT o.id, o.code, o.buyer_id, o.status, o.payment_mode, o.total_amount, o.dp_amount, o.paid_amount,
+        `SELECT o.id, o.code, o.buyer_id, o.source, o.status, o.payment_mode, o.total_amount, o.dp_amount, o.paid_amount,
                 b.store_id, s.owner_id
          FROM orders o
          JOIN batches b ON b.id = o.batch_id
@@ -449,6 +677,7 @@ export function submitPayment(db: DB, buyerId: number, orderId: number, input: S
           id: number;
           code: string;
           buyer_id: number;
+          source: 'app' | 'whatsapp';
           status: string;
           payment_mode: 'dp' | 'full';
           total_amount: number;
@@ -462,7 +691,7 @@ export function submitPayment(db: DB, buyerId: number, orderId: number, input: S
     if (!order) {
       throw new DomainError('Pesanan tidak ditemukan.', 404, 'ORDER_NOT_FOUND');
     }
-    if (order.buyer_id !== buyerId) {
+    if (order.buyer_id !== buyerId || order.source !== 'app') {
       throw new DomainError('Anda tidak berhak mengunggah pembayaran untuk pesanan ini.', 403, 'FORBIDDEN');
     }
     if (order.status === 'cancelled') {
@@ -555,7 +784,7 @@ export function verifyPayment(
       .prepare(
         `SELECT p.id, p.order_id, p.type, p.amount, p.status,
                 o.code as order_code, o.buyer_id, o.status as order_status, o.total_amount, o.paid_amount,
-                s.owner_id as store_owner_id
+                o.payment_due_at, b.dp_deadline_hours, s.owner_id as store_owner_id
          FROM payments p
          JOIN orders o ON o.id = p.order_id
          JOIN batches b ON b.id = o.batch_id
@@ -574,6 +803,8 @@ export function verifyPayment(
           order_status: string;
           total_amount: number;
           paid_amount: number;
+          payment_due_at: string | null;
+          dp_deadline_hours: number;
           store_owner_id: number;
         }
       | undefined;
@@ -589,6 +820,10 @@ export function verifyPayment(
     // Critical Business Rule #2: No double payment verification
     if (payment.status !== 'pending') {
       throw new DomainError('Pembayaran ini sudah diproses sebelumnya dan tidak bisa diverifikasi ulang.', 409, 'ALREADY_PROCESSED');
+    }
+    // Kuota pesanan yang batal sudah dikembalikan, jadi tidak boleh hidup lagi lewat verifikasi.
+    if (decision === 'verified' && payment.order_status === 'cancelled') {
+      throw new DomainError('Pesanan ini sudah dibatalkan. Tolak bukti pembayarannya dan hubungi pembeli.', 409, 'ORDER_CANCELLED');
     }
 
     db.prepare(
@@ -626,6 +861,13 @@ export function verifyPayment(
         nowIso,
       );
     } else {
+      // Bukti bisa saja baru ditolak setelah batas waktu lewat; beri waktu untuk mengunggah ulang.
+      if (payment.order_status === 'pending_payment' && payment.payment_due_at) {
+        const retryUntil = addHours(new Date(nowIso), Math.min(REUPLOAD_HOURS, payment.dp_deadline_hours));
+        if (retryUntil > payment.payment_due_at) {
+          db.prepare('UPDATE orders SET payment_due_at = ? WHERE id = ?').run(retryUntil, payment.order_id);
+        }
+      }
       createNotification(
         db,
         payment.buyer_id,
@@ -864,8 +1106,8 @@ export function verifyPickupCode(db: DB, adminUserId: number, rawCode: string) {
   const tx = db.transaction(() => {
     const order = db
       .prepare(
-        `SELECT o.id, o.code, o.buyer_id, o.status, o.pickup_code, o.total_amount, o.paid_amount,
-                u.name as buyer_name,
+        `SELECT o.id, o.code, o.buyer_id, o.source, o.status, o.pickup_code, o.total_amount, o.paid_amount,
+                COALESCE(o.customer_name, u.name) as buyer_name,
                 s.owner_id as store_owner_id
          FROM orders o
          JOIN users u ON u.id = o.buyer_id
@@ -878,6 +1120,7 @@ export function verifyPickupCode(db: DB, adminUserId: number, rawCode: string) {
           id: number;
           code: string;
           buyer_id: number;
+          source: 'app' | 'whatsapp';
           status: string;
           pickup_code: string;
           total_amount: number;
@@ -909,15 +1152,17 @@ export function verifyPickupCode(db: DB, adminUserId: number, rawCode: string) {
 
     db.prepare(`UPDATE orders SET status = 'picked_up' WHERE id = ?`).run(order.id);
 
-    createNotification(
-      db,
-      order.buyer_id,
-      'order_picked_up',
-      `Pesanan ${order.code} telah diambil`,
-      'Terima kasih telah memesan! Selamat menikmati hidangan.',
-      `/orders/${order.id}`,
-      nowIso,
-    );
+    if (order.source === 'app') {
+      createNotification(
+        db,
+        order.buyer_id,
+        'order_picked_up',
+        `Pesanan ${order.code} telah diambil`,
+        'Terima kasih telah memesan! Selamat menikmati hidangan.',
+        `/orders/${order.id}`,
+        nowIso,
+      );
+    }
 
     return {
       orderId: order.id,
@@ -945,6 +1190,7 @@ export function ensureClosingSoonNotifications(db: DB, userId: number, now: Date
        FROM orders o
        JOIN batches b ON b.id = o.batch_id
        WHERE o.buyer_id = ?
+         AND o.source = 'app'
          AND o.status != 'cancelled'
          AND b.status = 'open'
          AND b.close_at > ?

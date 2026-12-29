@@ -226,6 +226,13 @@ export function CheckoutPage() {
               </div>
             )}
 
+            {batch.dp_deadline_hours && (
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                Unggah bukti transfer paling lambat <strong>{batch.dp_deadline_hours} jam</strong> setelah memesan.
+                Lewat dari itu pesanan batal otomatis dan kuotanya dilepas.
+              </p>
+            )}
+
             <PaymentUploader
               value={proofUrl}
               onChange={setProofUrl}

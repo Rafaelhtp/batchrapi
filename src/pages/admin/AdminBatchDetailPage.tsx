@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Calculator, ShoppingCart } from 'lucide-react';
+import { ArrowLeft, Calculator, MessageCircle, ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { BatchBreakEven, BatchListItem, BatchProductItem, BatchStatus, OrderStatus, PickupSlot } from '../../lib/types';
+import type { BatchBreakEven, BatchListItem, BatchProductItem, BatchStatus, OrderSource, OrderStatus, PickupSlot } from '../../lib/types';
 import {
   BATCH_STATUS_META,
   formatDateTimeWIB,
@@ -15,6 +15,7 @@ import {
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { BreakEvenCard } from '../../components/domain/BreakEvenCard';
 import { QuotaBar } from '../../components/domain/QuotaBar';
+import { WhatsAppOrderDialog } from '../../components/domain/WhatsAppOrderDialog';
 import { Button, Dialog, Skeleton } from '../../components/ui/primitives';
 
 interface BatchOrderRow {
@@ -26,6 +27,8 @@ interface BatchOrderRow {
   pickup_code: string;
   buyer_name: string;
   buyer_phone: string;
+  source: OrderSource;
+  payment_due_at: string | null;
   slot_start: string;
   slot_end: string;
 }
@@ -66,6 +69,7 @@ export function AdminBatchDetailPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'orders' | 'slots' | 'products'>('orders');
   const [generating, setGenerating] = useState(false);
+  const [waOrderOpen, setWaOrderOpen] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<BatchStatus | null>(null);
 
   const loadDetail = useCallback(async () => {
@@ -124,13 +128,17 @@ export function AdminBatchDetailPage() {
     }
   };
 
-  const handleMarkOrderReady = async (orderId: number) => {
+  const handleMarkOrderReady = async (order: BatchOrderRow) => {
     try {
-      await apiFetch(`/api/admin/orders/${orderId}/status`, {
+      await apiFetch(`/api/admin/orders/${order.id}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status: 'ready' }),
       });
-      toast.success('Pesanan ditandai Siap Diambil dan notifikasi dikirim ke pembeli.');
+      toast.success(
+        order.source === 'whatsapp'
+          ? 'Pesanan ditandai Siap Diambil. Kabari pembeli lewat WhatsApp dari halaman Detail.'
+          : 'Pesanan ditandai Siap Diambil dan notifikasi dikirim ke pembeli.',
+      );
       await loadDetail();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memperbarui status pesanan.');
@@ -225,26 +233,46 @@ export function AdminBatchDetailPage() {
       {breakEven && <BreakEvenCard batchId={batch.id} data={breakEven} onChange={setBreakEven} />}
 
       {/* Tabs */}
-      <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
-        {(
-          [
-            { id: 'orders', label: `Pesanan (${orders.length})` },
-            { id: 'slots', label: `Slot Pickup (${slots.length})` },
-            { id: 'products', label: `Produk & Kuota (${products.length})` },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              tab === t.id ? 'bg-white text-stone-950 shadow-xs' : 'text-stone-600 hover:text-stone-900'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
+          {(
+            [
+              { id: 'orders', label: `Pesanan (${orders.length})` },
+              { id: 'slots', label: `Slot Pickup (${slots.length})` },
+              { id: 'products', label: `Produk & Kuota (${products.length})` },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                tab === t.id ? 'bg-white text-stone-950 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <Button
+          size="sm"
+          disabled={batch.status !== 'open'}
+          title={batch.status === 'open' ? undefined : 'PO sudah ditutup dan tidak menerima pesanan baru'}
+          onClick={() => setWaOrderOpen(true)}
+        >
+          <MessageCircle className="w-4 h-4" />
+          Input Pesanan WhatsApp
+        </Button>
       </div>
+
+      <WhatsAppOrderDialog
+        open={waOrderOpen}
+        onClose={() => setWaOrderOpen(false)}
+        onCreated={loadDetail}
+        batch={batch}
+        products={products}
+        slots={slots}
+      />
 
       <Dialog
         open={pendingStatus !== null}
@@ -297,13 +325,23 @@ export function AdminBatchDetailPage() {
                           {ord.code}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="text-xs font-semibold text-stone-900">{ord.buyer_name}</div>
+                          <div className="text-xs font-semibold text-stone-900">
+                            {ord.buyer_name}
+                            {ord.source === 'whatsapp' && (
+                              <span className="ml-1.5 font-semibold text-emerald-700">· WhatsApp</span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-stone-500 font-mono">
                             {formatTimeWIB(ord.slot_start).replace(' WIB', '')}–{formatTimeWIB(ord.slot_end)}
                           </div>
                         </td>
                         <td className="py-3 px-4">
                           <span className={`text-xs font-bold ${meta.textClass}`}>{meta.label}</span>
+                          {ord.status === 'pending_payment' && ord.payment_due_at && (
+                            <div className="text-[11px] text-stone-500 whitespace-nowrap">
+                              Batas {formatDateTimeWIB(ord.payment_due_at)}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-xs">
                           <strong>{formatRupiah(ord.paid_amount)}</strong> / {formatRupiah(ord.total_amount)}
@@ -313,7 +351,7 @@ export function AdminBatchDetailPage() {
                         </td>
                         <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
                           {ord.status === 'paid' && (
-                            <Button size="sm" variant="outline" onClick={() => void handleMarkOrderReady(ord.id)}>
+                            <Button size="sm" variant="outline" onClick={() => void handleMarkOrderReady(ord)}>
                               Tandai Siap
                             </Button>
                           )}

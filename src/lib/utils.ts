@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { BatchStatus, OrderStatus, PaymentStatus } from './types';
+import type { BatchStatus, OrderDetail, OrderItemSummary, OrderStatus, PaymentStatus } from './types';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -105,6 +105,40 @@ export function buildWhatsAppLink(phone: string, text: string): string {
   const digits = phone.replace(/[^0-9]/g, '');
   const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
   return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
+
+/** Pesan untuk pembeli WhatsApp: mereka tidak punya akun, jadi rincian dan kode ambilnya dikirim lewat chat. */
+export function buildCustomerOrderLink(order: OrderDetail, items: OrderItemSummary[]): string {
+  const remaining = Math.max(0, order.total_amount - order.paid_amount);
+  const lines = [
+    `Halo ${order.buyer_name}, ini pesanan Anda di ${order.store_name}:`,
+    `Kode pesanan: ${order.code}`,
+    ...items.map((i) => `- ${i.qty} ${i.unit} ${i.product_name}`),
+    `Total: ${formatRupiah(order.total_amount)}`,
+  ];
+  if (order.status === 'cancelled') {
+    lines.push('', 'Mohon maaf, pesanan ini sudah dibatalkan. Silakan hubungi kami jika ingin memesan lagi.');
+  } else {
+    if (order.status === 'pending_payment') {
+      lines.push('', `Mohon transfer DP ${formatRupiah(order.dp_amount)} ke ${order.store_bank_info}`);
+      if (order.payment_due_at) {
+        lines.push(`paling lambat ${formatDateTimeWIB(order.payment_due_at)}. Lewat dari itu pesanan batal otomatis.`);
+      }
+    } else if (remaining > 0) {
+      lines.push('', `DP sudah kami terima. Sisa pembayaran: ${formatRupiah(remaining)} ke ${order.store_bank_info}`);
+    } else {
+      lines.push('', 'Pembayaran sudah lunas. Terima kasih!');
+    }
+    if (order.status === 'ready') lines.push('Pesanan sudah siap diambil.');
+    if (order.status !== 'picked_up') {
+      lines.push(
+        '',
+        `Ambil: ${formatDateWIB(order.slot_start)}, ${formatTimeWIB(order.slot_start).replace(' WIB', '')}–${formatTimeWIB(order.slot_end)}`,
+        `Tunjukkan kode ambil: *${order.pickup_code}*`,
+      );
+    }
+  }
+  return buildWhatsAppLink(order.buyer_phone ?? '', lines.join('\n'));
 }
 
 export const ORDER_STATUS_META: Record<OrderStatus, { label: string; textClass: string }> = {

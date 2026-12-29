@@ -80,6 +80,7 @@ export function AdminBatchesPage() {
   );
   const [maxQuota, setMaxQuota] = useState(40);
   const [dpPercentage, setDpPercentage] = useState(50);
+  const [dpDeadlineHours, setDpDeadlineHours] = useState(24);
   const [notes, setNotes] = useState('');
   const [costs, setCosts] = useState<OperatingCosts>(EMPTY_COSTS);
   const [costsPrefilled, setCostsPrefilled] = useState(false);
@@ -140,6 +141,7 @@ export function AdminBatchesPage() {
     setConfirmRisk(false);
     setMaxQuota(40);
     setDpPercentage(50);
+    setDpDeadlineHours(last?.dp_deadline_hours ?? 24);
     setSelectedProducts(
       products.slice(0, 2).map((p) => ({ productId: p.id, quota: 20, priceOverride: '' })),
     );
@@ -183,6 +185,7 @@ export function AdminBatchesPage() {
           pickupEnd: fromLocalWIBToIso(pickupEnd),
           maxQuota: Number(maxQuota),
           dpPercentage: Number(dpPercentage),
+          dpDeadlineHours: Number(dpDeadlineHours),
           notes,
           costs,
           products: selectedProducts.map((p) => ({
@@ -379,7 +382,7 @@ export function AdminBatchesPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <Label htmlFor="b-quota">Kuota Maksimal (total item)</Label>
               <Input
@@ -403,6 +406,22 @@ export function AdminBatchesPage() {
                 onChange={(e) => setDpPercentage(Number(e.target.value))}
               />
             </div>
+            <div>
+              <Label htmlFor="b-deadline">Batas Waktu DP (jam)</Label>
+              <Input
+                id="b-deadline"
+                type="number"
+                min={1}
+                max={168}
+                step={1}
+                required
+                value={dpDeadlineHours}
+                onChange={(e) => setDpDeadlineHours(Number(e.target.value))}
+              />
+            </div>
+            <p className="sm:col-span-3 text-xs text-stone-500">
+              Pesanan yang belum dibayar dalam {dpDeadlineHours || '...'} jam batal otomatis dan kuotanya kembali.
+            </p>
           </div>
 
           {/* Products in Batch */}

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Search, Settings, ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { OrderStatus } from '../../lib/types';
+import type { OrderSource, OrderStatus } from '../../lib/types';
 import {
   formatDateTimeWIB,
   formatRupiah,
@@ -42,6 +42,7 @@ interface DashboardOrderRow {
   created_at: string;
   buyer_name: string;
   buyer_phone: string;
+  source: OrderSource;
   batch_id: number;
   batch_name: string;
   slot_start: string;
@@ -305,7 +306,12 @@ export function AdminDashboardPage() {
                         <tr key={ord.id} className="hover:bg-stone-50">
                           <td className="py-3 px-4">
                             <div className="font-mono font-bold text-xs text-stone-900">{ord.code}</div>
-                            <div className="text-xs text-stone-600">{ord.buyer_name}</div>
+                            <div className="text-xs text-stone-600">
+                              {ord.buyer_name}
+                              {ord.source === 'whatsapp' && (
+                                <span className="ml-1.5 font-semibold text-emerald-700">· WhatsApp</span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-4 text-xs text-stone-700 max-w-[200px] truncate">
                             <Link to={`/admin/batches/${ord.batch_id}`} className="hover:text-[#0EA5E9]">

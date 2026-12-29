@@ -142,6 +142,7 @@ describe('Data di database', () => {
       CREATE TABLE ingredients (id INTEGER PRIMARY KEY, name TEXT);
       CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT);
       CREATE TABLE batches (id INTEGER PRIMARY KEY, name TEXT, fixed_cost INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT);
       INSERT INTO batches (name, fixed_cost) VALUES ('PO Lama', 180000);
     `);
     migrateDatabase(db);

@@ -9,6 +9,7 @@ export type OrderStatus =
   | 'ready'
   | 'picked_up'
   | 'cancelled';
+export type OrderSource = 'app' | 'whatsapp';
 export type PaymentType = 'dp' | 'settlement';
 export type PaymentStatus = 'pending' | 'verified' | 'rejected';
 
@@ -88,6 +89,8 @@ export interface BatchListItem {
   cost_utilities?: number;
   cost_labor?: number;
   cost_other?: number;
+  /** Batas waktu bayar sejak pesanan dibuat */
+  dp_deadline_hours?: number;
 }
 
 /** Biaya operasional satu PO, di luar bahan */
@@ -141,6 +144,10 @@ export interface OrderDetail {
   pickup_slot_id: number;
   pickup_code: string;
   buyer_note: string;
+  /** 'whatsapp' = dicatat penjual dari chat; pembelinya tidak punya akun */
+  source?: OrderSource;
+  /** Lewat waktu ini pesanan yang belum dibayar batal otomatis. Null untuk pesanan lama. */
+  payment_due_at?: string | null;
   created_at: string;
   buyer_name?: string;
   buyer_phone?: string;

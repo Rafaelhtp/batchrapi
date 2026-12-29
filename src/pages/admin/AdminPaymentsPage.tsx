@@ -135,18 +135,20 @@ export function AdminPaymentsPage() {
                 className="bg-white border border-stone-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="flex items-start gap-4 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewProof(p)}
-                    className="shrink-0 rounded-lg overflow-hidden border border-stone-200 hover:border-[#0EA5E9] transition-colors"
-                    title="Perbesar bukti transfer"
-                  >
-                    <FoodImage
-                      src={p.proof_url}
-                      alt={`Bukti transfer ${p.order_code}`}
-                      className="w-20 h-20"
-                    />
-                  </button>
+                  {p.proof_url && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewProof(p)}
+                      className="shrink-0 rounded-lg overflow-hidden border border-stone-200 hover:border-[#0EA5E9] transition-colors"
+                      title="Perbesar bukti transfer"
+                    >
+                      <FoodImage
+                        src={p.proof_url}
+                        alt={`Bukti transfer ${p.order_code}`}
+                        className="w-20 h-20"
+                      />
+                    </button>
+                  )}
 
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center flex-wrap gap-2 text-xs text-stone-500">
@@ -173,8 +175,8 @@ export function AdminPaymentsPage() {
                     </div>
                     {p.note && <div className="text-xs text-stone-500">Catatan: {p.note}</div>}
                     <div className="text-[11px] text-stone-400">
-                      Diunggah {formatDateTimeWIB(p.created_at)}
-                      {p.verified_at ? ` · Diproses ${formatDateTimeWIB(p.verified_at)}` : ''}
+                      {p.proof_url ? 'Diunggah' : 'Dicatat'} {formatDateTimeWIB(p.created_at)}
+                      {p.proof_url && p.verified_at ? ` · Diproses ${formatDateTimeWIB(p.verified_at)}` : ''}
                     </div>
                   </div>
                 </div>
