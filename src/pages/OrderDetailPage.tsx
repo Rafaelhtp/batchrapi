@@ -152,7 +152,7 @@ export function OrderDetailPage() {
     : order.store_whatsapp
     ? buildWhatsAppLink(
         order.store_whatsapp,
-        `Halo ${order.store_name}, ini konfirmasi pesanan saya di BatchRapi:\nKode Order: ${order.code}\nKode Pickup: ${order.pickup_code}\nStatus: ${statusMeta.label}\nTotal: ${formatRupiah(order.total_amount)}`,
+        `Halo ${order.store_name}, ini konfirmasi pesanan saya di TAKAR:\nKode Order: ${order.code}\nKode Pickup: ${order.pickup_code}\nStatus: ${statusMeta.label}\nTotal: ${formatRupiah(order.total_amount)}`,
       )
     : null;
 

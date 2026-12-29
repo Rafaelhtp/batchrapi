@@ -178,7 +178,7 @@ describe('API modal dan biaya', () => {
   beforeEach(async () => {
     db = createDatabase(':memory:');
     seedDatabase(db);
-    uploads = mkdtempSync(path.join(tmpdir(), 'batchrapi-'));
+    uploads = mkdtempSync(path.join(tmpdir(), 'takar-'));
     const app = express();
     app.use(express.json());
     app.use(createApiRouter(db, uploads));
@@ -196,26 +196,26 @@ describe('API modal dan biaya', () => {
   const openBatchOfSari = () =>
     db
       .prepare(`SELECT b.id FROM batches b JOIN stores s ON s.id = b.store_id JOIN users u ON u.id = s.owner_id
-                WHERE u.email = 'sari@batchrapi.id' AND b.status = 'open'`)
+                WHERE u.email = 'sari@takar.test' AND b.status = 'open'`)
       .get() as { id: number };
 
   it('biaya PO: pemilik bisa mengubah; toko lain, pembeli, dan nilai negatif ditolak', async () => {
     const batch = openBatchOfSari();
     const url = `/admin/batches/${batch.id}/costs`;
     const costs = { utilities: 30000, labor: 50000, other: 20000 };
-    const sari = await login('sari@batchrapi.id');
+    const sari = await login('sari@takar.test');
 
     const ok = await call('PATCH', url, sari, costs);
     expect(ok.status).toBe(200);
     expect(ok.body.breakEven.current.operatingCost).toBe(100000);
 
-    expect((await call('PATCH', url, await login('rina@batchrapi.id'), costs)).status).toBe(404);
+    expect((await call('PATCH', url, await login('rina@takar.test'), costs)).status).toBe(404);
     expect((await call('PATCH', url, await login('andi@pembeli.id'), costs)).status).toBe(403);
     expect((await call('PATCH', url, sari, { ...costs, labor: -1 })).status).toBe(400);
   });
 
   it('bahan disimpan dengan harga kemasan; satuan yang tidak cocok ditolak', async () => {
-    const sari = await login('sari@batchrapi.id');
+    const sari = await login('sari@takar.test');
     const body = { name: 'Tepung Baru', unit: 'gram', currentStock: 0, pack: { qty: 1, unit: 'kg', price: 14500 } };
     const ok = await call('POST', '/admin/ingredients', sari, body);
     expect(ok.status).toBe(201);
@@ -224,10 +224,10 @@ describe('API modal dan biaya', () => {
   });
 
   it('perkiraan modal: hanya pemilik; resep bisa diganti perkiraan', async () => {
-    const sari = await login('sari@batchrapi.id');
+    const sari = await login('sari@takar.test');
     const product = (await call('GET', '/admin/products', sari)).body.products[0];
     const url = `/admin/products/${product.id}`;
-    expect((await call('PATCH', `${url}/estimated-cost`, await login('rina@batchrapi.id'), { estimatedCost: 1 })).status).toBe(404);
+    expect((await call('PATCH', `${url}/estimated-cost`, await login('rina@takar.test'), { estimatedCost: 1 })).status).toBe(404);
     expect((await call('PATCH', `${url}/estimated-cost`, sari, { estimatedCost: 0 })).status).toBe(400);
 
     const base = { name: product.name, unit: product.unit, price: product.price };
@@ -242,17 +242,17 @@ describe('API modal dan biaya', () => {
   });
 
   it('sesi login disimpan di cookie httpOnly, bisa dipulihkan, dan berakhir saat logout', async () => {
-    const res = await call('POST', '/auth/login', undefined, { email: 'sari@batchrapi.id', password: 'demo1234' });
+    const res = await call('POST', '/auth/login', undefined, { email: 'sari@takar.test', password: 'demo1234' });
     expect(res.setCookie).toMatch(/HttpOnly/);
     expect(res.setCookie).toMatch(/SameSite=Lax/);
     expect(res.body).not.toHaveProperty('token');
 
     const cookie = res.setCookie.split(';')[0];
-    expect((await call('GET', '/auth/me', cookie)).body.user.email).toBe('sari@batchrapi.id');
+    expect((await call('GET', '/auth/me', cookie)).body.user.email).toBe('sari@takar.test');
     expect((await call('GET', '/auth/me')).body.user).toBeNull();
     expect((await call('GET', '/auth/me', `${cookie}x`)).body.user).toBeNull();
     expect((await call('GET', '/admin/products', `${cookie}x`)).status).toBe(401);
-    expect((await call('POST', '/auth/logout', cookie)).setCookie).toMatch(/batchrapi_session=;/);
+    expect((await call('POST', '/auth/logout', cookie)).setCookie).toMatch(/takar_session=;/);
   });
 
   it('data biaya dan modal tidak bocor ke halaman publik', async () => {

@@ -1,6 +1,10 @@
-# BatchRapi — Sistem Operasional Open PO Anti-Boncos untuk UMKM Kuliner
+<p align="center">
+  <img src="public/logo-takar.svg" alt="Logo TAKAR, Culinary Business Management System" width="280" />
+</p>
 
-**BatchRapi** adalah aplikasi web *full-stack* untuk UMKM kuliner rumahan (kue basah, dimsum, frozen food, hampers, katering) yang mengelola siklus lengkap **Open PO**:
+# TAKAR — Culinary Business Management System
+
+**TAKAR** (Sistem Pengelolaan Usaha Kuliner) adalah aplikasi web *full-stack* untuk UMKM kuliner rumahan (kue basah, dimsum, frozen food, hampers, katering) yang mengelola siklus lengkap **Open PO**:
 
 `Batch Open PO` → `Quota & Slot Locking Atomik` → `Split-Payment (DP → Pelunasan)` → `Kalkulasi Daftar Belanja Bahan Baku (BoM)` → `Checklist & Validasi Kode Pickup`.
 
@@ -130,13 +134,13 @@ Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login c
 
 | Peran | Nama / Toko | Email | Kata Sandi |
 | :--- | :--- | :--- | :--- |
-| **Admin UMKM (Bandung)** | Dapur Bu Sari | `sari@batchrapi.id` | `demo1234` |
-| **Admin UMKM (Jakarta)** | Dimsum Mbak Rina | `rina@batchrapi.id` | `demo1234` |
+| **Admin UMKM (Bandung)** | Dapur Bu Sari | `sari@takar.test` | `demo1234` |
+| **Admin UMKM (Jakarta)** | Dimsum Mbak Rina | `rina@takar.test` | `demo1234` |
 | **Pembeli 1** | Andi Pratama | `andi@pembeli.id` | `demo1234` |
 | **Pembeli 2** | Nadia Kusuma | `nadia@pembeli.id` | `demo1234` |
 
 ### Tips Uji Cepat
-- **Cek BoM Daftar Belanja**: Masuk sebagai `sari@batchrapi.id` → **Batch Open PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
-- **Cek Verifikasi Pembayaran**: Masuk sebagai `sari@batchrapi.id` → **Verifikasi Bayar** (ada bukti DP `PO-20261224-A101` menunggu persetujuan).
-- **Cek Validasi Kode Pickup**: Masuk sebagai `sari@batchrapi.id` → **Jadwal Ambil** → masukkan kode **`X6D3Q8`** untuk validasi pickup order siap ambil.
+- **Cek BoM Daftar Belanja**: Masuk sebagai `sari@takar.test` → **Batch Open PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
+- **Cek Verifikasi Pembayaran**: Masuk sebagai `sari@takar.test` → **Verifikasi Bayar** (ada bukti DP `PO-20261224-A101` menunggu persetujuan).
+- **Cek Validasi Kode Pickup**: Masuk sebagai `sari@takar.test` → **Jadwal Ambil** → masukkan kode **`X6D3Q8`** untuk validasi pickup order siap ambil.
 - **Cek Pelunasan Pembeli**: Masuk sebagai `andi@pembeli.id` → **Pesanan Saya** → buka `PO-20261224-B202` (status *DP Terverifikasi*) untuk unggah bukti pelunasan.

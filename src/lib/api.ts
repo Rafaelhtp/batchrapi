@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 /** Dikirim ke window setiap kali data di server berhasil diubah. */
-export const DATA_CHANGED_EVENT = 'batchrapi:data-changed';
+export const DATA_CHANGED_EVENT = 'takar:data-changed';
 
 // Sesi login dikirim otomatis oleh browser lewat cookie httpOnly.
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {

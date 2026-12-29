@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChefHat, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
+import { Bell, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { formatDateTimeWIB } from '../../lib/utils';
+import { LogoMark } from './LogoMark';
 
 export function Navbar() {
   const { user, notifications, unreadCount, logout, markAllNotificationsRead } = useAuth();
@@ -44,14 +45,10 @@ export function Navbar() {
         {/* Zone 1: logo */}
         <Link
           to="/"
-          className="inline-flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-950 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 text-xl font-extrabold tracking-wide text-forest whitespace-nowrap shrink-0"
         >
-          <span className="w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center">
-            <ChefHat className="w-5 h-5" aria-hidden="true" />
-          </span>
-          <span>
-            Batch<span className="text-primary">Rapi</span>
-          </span>
+          <LogoMark className="w-10 h-10" />
+          TAKAR
         </Link>
 
         {/* Zone 2: 4 concise single-line nav links */}

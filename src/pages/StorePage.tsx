@@ -105,7 +105,7 @@ export function StorePage() {
         </div>
         {store.whatsapp && (
           <a
-            href={buildWhatsAppLink(store.whatsapp, `Halo ${store.name}, saya ingin bertanya mengenai jadwal Open PO di BatchRapi.`)}
+            href={buildWhatsAppLink(store.whatsapp, `Halo ${store.name}, saya ingin bertanya mengenai jadwal Open PO di TAKAR.`)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-stone-300 bg-white text-sm font-semibold text-stone-800 hover:bg-stone-50 whitespace-nowrap shrink-0"

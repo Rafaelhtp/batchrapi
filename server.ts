@@ -54,7 +54,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BatchRapi berjalan di http://localhost:${PORT}`);
+    console.log(`TAKAR berjalan di http://localhost:${PORT}`);
     if (!hasPersistentSecret()) {
       console.warn('SESSION_SECRET belum diatur di .env: semua pengguna harus login ulang setiap server dinyalakan ulang.');
     }
@@ -62,6 +62,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start BatchRapi server:', err);
+  console.error('Failed to start TAKAR server:', err);
   process.exit(1);
 });

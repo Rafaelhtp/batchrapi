@@ -132,7 +132,7 @@ export function loadUserById(db: DB, userId: number): AuthUser | null {
   };
 }
 
-const SESSION_COOKIE = 'batchrapi_session';
+const SESSION_COOKIE = 'takar_session';
 
 /** httpOnly: JavaScript di halaman tidak bisa membaca cookie ini. SameSite=Lax: situs lain tidak bisa memakainya untuk POST. */
 function cookieOptions(req: Request) {

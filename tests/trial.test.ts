@@ -23,7 +23,7 @@ let base: string;
 beforeEach(async () => {
   db = createDatabase(':memory:');
   seedDatabase(db);
-  uploads = mkdtempSync(path.join(tmpdir(), 'batchrapi-'));
+  uploads = mkdtempSync(path.join(tmpdir(), 'takar-'));
   const app = express();
   app.use(express.json());
   app.use(createApiRouter(db, uploads));
@@ -135,7 +135,7 @@ describe('Mode coba', () => {
   });
 
   it('toko sungguhan tidak bisa mendatangkan pesanan contoh, dan akun coba tidak bisa dimasuki dengan kata sandi', async () => {
-    const res = await request('POST', '/auth/login', undefined, { email: 'sari@batchrapi.id', password: 'demo1234' });
+    const res = await request('POST', '/auth/login', undefined, { email: 'sari@takar.test', password: 'demo1234' });
     const sari = res.headers.getSetCookie()[0].split(';')[0];
     expect((await call('POST', '/trial/orders', sari)).status).toBe(403);
     expect((await call('POST', '/trial/orders')).status).toBe(401);
