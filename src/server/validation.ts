@@ -53,11 +53,19 @@ const estimatedCostField = z
   .positive('Perkiraan modal harus lebih dari 0')
   .max(1_000_000_000, 'Perkiraan modal terlalu besar');
 
+// Batas atas menangkap salah ketik, misalnya angka baru yang menempel di belakang angka lama.
+const MAX_PRICE = 100_000_000;
+const PRICE_TOO_HIGH = 'Harga terlalu besar. Periksa lagi jumlah nolnya (maksimal Rp 100.000.000).';
+
 export const productSchema = z.object({
   name: z.string().trim().min(2, 'Nama produk minimal 2 karakter').max(120),
   description: z.string().trim().max(600).default(''),
   unit: z.string().trim().min(1, 'Satuan produk wajib diisi').max(40),
-  price: z.number().int().min(100, 'Harga minimal Rp 100'),
+  price: z
+    .number()
+    .int('Harga harus bilangan bulat')
+    .min(100, 'Harga minimal Rp 100')
+    .max(MAX_PRICE, PRICE_TOO_HIGH),
   imageUrl: z.string().trim().max(500).optional().default(''),
   isActive: z.boolean().optional().default(true),
   recipe: z
@@ -108,7 +116,7 @@ export const createBatchSchema = z.object({
     .array(
       z.object({
         productId: z.number().int().positive(),
-        priceOverride: z.number().int().min(0).nullable().optional(),
+        priceOverride: z.number().int().min(0).max(MAX_PRICE, PRICE_TOO_HIGH).nullable().optional(),
         quota: z.number().int().positive('Kuota produk harus > 0'),
       }),
     )

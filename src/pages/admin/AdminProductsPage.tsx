@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
@@ -37,6 +38,7 @@ const COST_MODES: Array<{ value: CostMode; label: string; detail: string }> = [
 
 export function AdminProductsPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState<AdminProductRecord[]>([]);
   const [ingredients, setIngredients] = useState<IngredientRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +51,7 @@ export function AdminProductsPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [unit, setUnit] = useState('pack');
-  const [price, setPrice] = useState(25000);
+  const [price, setPrice] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [yieldQty, setYieldQty] = useState(1);
   const [yieldUnit, setYieldUnit] = useState('pack');
@@ -85,7 +87,7 @@ export function AdminProductsPage() {
     setName('');
     setDescription('');
     setUnit('pack');
-    setPrice(35000);
+    setPrice('');
     setImageUrl('');
     setYieldQty(1);
     setYieldUnit('pack');
@@ -97,12 +99,20 @@ export function AdminProductsPage() {
     setModalOpen(true);
   };
 
+  // Tautan ?tambah=1 langsung membuka formulir produk
+  const formRequested = searchParams.has('tambah');
+  useEffect(() => {
+    if (loading || !formRequested) return;
+    setSearchParams({}, { replace: true });
+    openCreate();
+  }, [loading, formRequested]);
+
   const openEdit = (p: AdminProductRecord) => {
     setEditingId(p.id);
     setName(p.name);
     setDescription(p.description);
     setUnit(p.unit);
-    setPrice(p.price);
+    setPrice(String(p.price));
     setImageUrl(p.image_url);
     setYieldQty(p.recipe?.yield_qty ?? 1);
     setYieldUnit(p.recipe?.yield_unit ?? p.unit);
@@ -341,11 +351,17 @@ export function AdminProductsPage() {
                 <Input
                   id="p-price"
                   type="number"
+                  inputMode="numeric"
                   min={100}
                   required
                   value={price}
-                  onChange={(e) => setPrice(Number(e.target.value))}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="Contoh: 25000"
                 />
+                {/* Titik ribuan membuat angka nol yang kelebihan langsung terlihat */}
+                {Number(price) > 0 && (
+                  <p className="text-xs text-stone-500 mt-1 tabular-nums">{formatRupiah(Number(price))}</p>
+                )}
               </div>
               <div>
                 <Label htmlFor="p-unit">Satuan Jual</Label>
@@ -545,10 +561,12 @@ export function AdminProductsPage() {
           {draftCost.hpp !== null && costMode !== 'later' && (
             <p role="status" className="p-3 rounded-lg bg-stone-50 border border-stone-200 text-sm text-stone-700">
               Modal bahan <strong>{formatRupiah(draftCost.hpp)}</strong> per {unit || 'item'}.{' '}
-              {price > draftCost.hpp ? (
+              {!price ? (
+                'Isi harga jual untuk melihat selisihnya.'
+              ) : Number(price) > draftCost.hpp ? (
                 <>
                   Selisih dengan harga jual:{' '}
-                  <strong className="text-emerald-700">{formatRupiah(price - draftCost.hpp)}</strong>, sebelum biaya
+                  <strong className="text-emerald-700">{formatRupiah(Number(price) - draftCost.hpp)}</strong>, sebelum biaya
                   operasional.
                 </>
               ) : (

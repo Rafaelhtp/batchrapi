@@ -169,10 +169,12 @@ export function OrderDetailPage() {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setPickupModalOpen(true)}>
-            <QrCode className="w-4 h-4" />
-            Lihat Kode Pickup ({order.pickup_code})
-          </Button>
+          {order.status !== 'cancelled' && (
+            <Button size="sm" variant="secondary" onClick={() => setPickupModalOpen(true)}>
+              <QrCode className="w-4 h-4" />
+              Lihat Kode Pickup ({order.pickup_code})
+            </Button>
+          )}
           {waShareHref && (
             <a
               href={waShareHref}
@@ -222,7 +224,7 @@ export function OrderDetailPage() {
             </div>
             <div className="text-xs text-stone-600 mt-0.5">
               Terbayar: <strong className="text-emerald-700">{formatRupiah(order.paid_amount)}</strong>
-              {remaining > 0 && (
+              {remaining > 0 && order.status !== 'cancelled' && (
                 <>
                   {' '}
                   · Sisa: <strong className="text-warn-ink">{formatRupiah(remaining)}</strong>
