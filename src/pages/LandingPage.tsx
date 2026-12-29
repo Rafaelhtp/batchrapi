@@ -95,7 +95,7 @@ export function LandingPage() {
               Masakan rumahan, <span className="text-leaf-500">dipesan</span> sebelum dimasak.
             </h1>
             <p className="text-lg text-stone-700 leading-relaxed max-w-md">
-              Pilih PO dari dapur UMKM, amankan kuota dengan DP, lalu ambil pada jam yang Anda tentukan.
+              Pilih PO dari berbagai dapur UMKM, amankan kuota dengan DP, lalu ambil pada jam yang Anda tentukan.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Link
