@@ -104,20 +104,6 @@
   }
 }
 
-/* Titik di foto hero berdenyut pelan supaya terlihat bisa diketuk */
-.hero-dot {
-  animation: hero-dot 2.4s ease-out infinite;
-}
-
-@keyframes hero-dot {
-  from {
-    outline: 0 solid rgb(255 255 255 / 0.7);
-  }
-  70%, to {
-    outline: 14px solid rgb(255 255 255 / 0);
-  }
-}
-
 /* Jawaban FAQ terbuka dengan halus di browser yang mendukung */
 .faq {
   interpolate-size: allow-keywords;
@@ -138,9 +124,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-dot {
-    animation: none;
-  }
   .faq::details-content {
     transition: none;
   }
