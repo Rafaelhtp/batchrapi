@@ -8,15 +8,19 @@ import {
   createAuthMiddleware,
   hashPassword,
   loadUserById,
-  signSessionToken,
+  endSession,
+  startSession,
   verifyPassword,
   type AuthedRequest,
 } from './auth.ts';
+import { unitCostFromPack } from '../lib/profit.ts';
+import { getBatchBreakEven } from './breakEven.ts';
 import {
   atomicCheckout,
   DomainError,
   ensureClosingSoonNotifications,
   generateShoppingList,
+  getShoppingListGaps,
   submitPayment,
   verifyPayment,
   verifyPickupCode,
@@ -33,6 +37,8 @@ import {
   submitPaymentSchema,
   updateBatchSchema,
   updateBatchStatusSchema,
+  estimatedCostSchema,
+  operatingCostsSchema,
   updateOrderStatusSchema,
   uploadImageSchema,
   verifyPaymentSchema,
@@ -99,9 +105,11 @@ function validateImageMagicBytes(buf: Buffer): 'png' | 'jpg' | 'webp' | null {
   return null;
 }
 
+const PACK_UNIT_ERROR = 'Satuan kemasan tidak cocok dengan satuan stok. Contoh yang benar: beli per kg, stok dalam gram.';
+
 export function createApiRouter(db: DB, uploadsDir: string) {
   const router = Router();
-  const { requireAuth, requireAdmin } = createAuthMiddleware(db);
+  const { optionalAuth, requireAuth, requireAdmin } = createAuthMiddleware(db);
 
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
@@ -179,9 +187,9 @@ export function createApiRouter(db: DB, uploadsDir: string) {
 
       const userId = tx.immediate();
       const user = loadUserById(db, userId)!;
-      const token = signSessionToken({ userId: user.id, email: user.email, role: user.role });
+      startSession(req, res, user);
 
-      res.status(201).json({ token, user });
+      res.status(201).json({ user });
     } catch (err) {
       handleError(res, err);
     }
@@ -206,15 +214,21 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       }
 
       const user = loadUserById(db, row.id)!;
-      const token = signSessionToken({ userId: user.id, email: user.email, role: user.role });
-      res.json({ token, user });
+      startSession(req, res, user);
+      res.json({ user });
     } catch (err) {
       handleError(res, err);
     }
   });
 
-  router.get('/auth/me', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ user: req.authUser });
+  // Dipanggil saat halaman dimuat; tamu mendapat user: null, bukan error.
+  router.get('/auth/me', optionalAuth, (req: AuthedRequest, res) => {
+    res.json({ user: req.authUser ?? null });
+  });
+
+  router.post('/auth/logout', (req, res) => {
+    endSession(req, res);
+    res.json({ ok: true });
   });
 
   // ==================== SAFE IMAGE UPLOAD ====================
@@ -396,7 +410,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .get(batchId);
 
       if (!batch) {
-        res.status(404).json({ error: 'Batch tidak ditemukan.' });
+        res.status(404).json({ error: 'PO tidak ditemukan.' });
         return;
       }
 
@@ -716,7 +730,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     try {
       const ingredients = db
         .prepare(
-          `SELECT id, store_id, name, unit, current_stock, unit_cost, created_at
+          `SELECT id, store_id, name, unit, current_stock, unit_cost, pack_qty, pack_unit, pack_price, created_at
            FROM ingredients
            WHERE store_id = ?
            ORDER BY name ASC`,
@@ -734,18 +748,26 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       sendZodError(res, parsed.error);
       return;
     }
+    const unitCost = unitCostFromPack(parsed.data.pack, parsed.data.unit);
+    if (unitCost === null) {
+      res.status(400).json({ error: PACK_UNIT_ERROR });
+      return;
+    }
     try {
       const r = db
         .prepare(
-          `INSERT INTO ingredients (store_id, name, unit, current_stock, unit_cost, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO ingredients (store_id, name, unit, current_stock, unit_cost, pack_qty, pack_unit, pack_price, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           req.authUser!.storeId,
           parsed.data.name,
           parsed.data.unit,
           parsed.data.currentStock,
-          parsed.data.unitCost,
+          unitCost,
+          parsed.data.pack.qty,
+          parsed.data.pack.unit,
+          parsed.data.pack.price,
           new Date().toISOString(),
         );
       const ingredient = db.prepare('SELECT * FROM ingredients WHERE id = ?').get(r.lastInsertRowid);
@@ -762,18 +784,26 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       sendZodError(res, parsed.error);
       return;
     }
+    const unitCost = unitCostFromPack(parsed.data.pack, parsed.data.unit);
+    if (unitCost === null) {
+      res.status(400).json({ error: PACK_UNIT_ERROR });
+      return;
+    }
     try {
       const upd = db
         .prepare(
           `UPDATE ingredients
-           SET name = ?, unit = ?, current_stock = ?, unit_cost = ?
+           SET name = ?, unit = ?, current_stock = ?, unit_cost = ?, pack_qty = ?, pack_unit = ?, pack_price = ?
            WHERE id = ? AND store_id = ?`,
         )
         .run(
           parsed.data.name,
           parsed.data.unit,
           parsed.data.currentStock,
-          parsed.data.unitCost,
+          unitCost,
+          parsed.data.pack.qty,
+          parsed.data.pack.unit,
+          parsed.data.pack.price,
           id,
           req.authUser!.storeId,
         );
@@ -835,7 +865,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     try {
       const products = db
         .prepare(
-          `SELECT id, store_id, name, description, unit, price, image_url, is_active, created_at
+          `SELECT id, store_id, name, description, unit, price, image_url, is_active, estimated_cost, created_at
            FROM products
            WHERE store_id = ?
            ORDER BY created_at DESC`,
@@ -850,7 +880,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         const ingredients = recipe
           ? db
               .prepare(
-                `SELECT ri.id, ri.ingredient_id, ri.qty, ri.unit, ing.name as ingredient_name, ing.unit_cost
+                `SELECT ri.id, ri.ingredient_id, ri.qty, ri.unit, ing.name as ingredient_name, ing.unit_cost, ing.unit as stock_unit
                  FROM recipe_ingredients ri
                  JOIN ingredients ing ON ing.id = ri.ingredient_id
                  WHERE ri.recipe_id = ?`,
@@ -887,8 +917,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       const tx = db.transaction(() => {
         const pRes = db
           .prepare(
-            `INSERT INTO products (store_id, name, description, unit, price, image_url, is_active, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO products (store_id, name, description, unit, price, image_url, is_active, estimated_cost, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             storeId,
@@ -898,6 +928,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
             parsed.data.price,
             parsed.data.imageUrl ?? '',
             parsed.data.isActive ? 1 : 0,
+            parsed.data.estimatedCost ?? null,
             new Date().toISOString(),
           );
         const productId = Number(pRes.lastInsertRowid);
@@ -970,6 +1001,14 @@ export function createApiRouter(db: DB, uploadsDir: string) {
           throw new DomainError('Produk tidak ditemukan.', 404);
         }
 
+        // undefined = tidak diubah, null = dikosongkan
+        if (parsed.data.estimatedCost !== undefined) {
+          db.prepare('UPDATE products SET estimated_cost = ? WHERE id = ?').run(parsed.data.estimatedCost, productId);
+        }
+        if (parsed.data.recipe === null) {
+          db.prepare('DELETE FROM recipes WHERE product_id = ?').run(productId);
+        }
+
         if (parsed.data.recipe) {
           const existingRec = db.prepare('SELECT id FROM recipes WHERE product_id = ?').get(productId) as
             | { id: number }
@@ -1012,6 +1051,27 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       });
 
       tx.immediate();
+      res.json({ ok: true });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // Mode cepat: isi perkiraan modal langsung dari form buat PO
+  router.patch('/admin/products/:id/estimated-cost', requireAdmin, (req: AuthedRequest, res) => {
+    const parsed = estimatedCostSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendZodError(res, parsed.error);
+      return;
+    }
+    try {
+      const upd = db
+        .prepare('UPDATE products SET estimated_cost = ? WHERE id = ? AND store_id = ?')
+        .run(parsed.data.estimatedCost, Number(req.params.id), req.authUser!.storeId);
+      if (upd.changes === 0) {
+        res.status(404).json({ error: 'Produk tidak ditemukan.' });
+        return;
+      }
       res.json({ ok: true });
     } catch (err) {
       handleError(res, err);
@@ -1081,8 +1141,9 @@ export function createApiRouter(db: DB, uploadsDir: string) {
           .prepare(
             `INSERT INTO batches (
               store_id, name, open_at, close_at, pickup_start, pickup_end,
-              max_quota, booked_quota, dp_percentage, status, notes, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'open', ?, ?)`,
+              max_quota, booked_quota, dp_percentage, status, notes,
+              cost_utilities, cost_labor, cost_other, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'open', ?, ?, ?, ?, ?)`,
           )
           .run(
             storeId,
@@ -1094,6 +1155,9 @@ export function createApiRouter(db: DB, uploadsDir: string) {
             d.maxQuota,
             d.dpPercentage,
             d.notes ?? '',
+            d.costs.utilities,
+            d.costs.labor,
+            d.costs.other,
             new Date().toISOString(),
           );
         const batchId = Number(bRes.lastInsertRowid);
@@ -1137,7 +1201,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare('SELECT * FROM batches WHERE id = ? AND store_id = ?')
         .get(batchId, req.authUser!.storeId);
       if (!batch) {
-        res.status(404).json({ error: 'Batch tidak ditemukan.' });
+        res.status(404).json({ error: 'PO tidak ditemukan.' });
         return;
       }
 
@@ -1172,7 +1236,14 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare('SELECT * FROM shopping_lists WHERE batch_id = ? ORDER BY generated_at DESC LIMIT 1')
         .get(batchId);
 
-      res.json({ batch, products, pickupSlots, orders, latestShoppingList: latestShoppingList ?? null });
+      res.json({
+        batch,
+        products,
+        pickupSlots,
+        orders,
+        latestShoppingList: latestShoppingList ?? null,
+        breakEven: getBatchBreakEven(db, batchId),
+      });
     } catch (err) {
       handleError(res, err);
     }
@@ -1205,7 +1276,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
           parsed.data.maxQuota,
         );
       if (upd.changes === 0) {
-        res.status(400).json({ error: 'Batch tidak ditemukan atau max kuota lebih kecil dari kuota yang sudah terpesan.' });
+        res.status(400).json({ error: 'PO tidak ditemukan atau kuota maksimal lebih kecil dari kuota yang sudah terpesan.' });
         return;
       }
       res.json({ ok: true });
@@ -1226,10 +1297,31 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare('UPDATE batches SET status = ? WHERE id = ? AND store_id = ?')
         .run(parsed.data.status, batchId, req.authUser!.storeId);
       if (upd.changes === 0) {
-        res.status(404).json({ error: 'Batch tidak ditemukan.' });
+        res.status(404).json({ error: 'PO tidak ditemukan.' });
         return;
       }
       res.json({ ok: true, status: parsed.data.status });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  router.patch('/admin/batches/:id/costs', requireAdmin, (req: AuthedRequest, res) => {
+    const batchId = Number(req.params.id);
+    const parsed = operatingCostsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendZodError(res, parsed.error);
+      return;
+    }
+    try {
+      const upd = db
+        .prepare('UPDATE batches SET cost_utilities = ?, cost_labor = ?, cost_other = ? WHERE id = ? AND store_id = ?')
+        .run(parsed.data.utilities, parsed.data.labor, parsed.data.other, batchId, req.authUser!.storeId);
+      if (upd.changes === 0) {
+        res.status(404).json({ error: 'PO tidak ditemukan.' });
+        return;
+      }
+      res.json({ breakEven: getBatchBreakEven(db, batchId) });
     } catch (err) {
       handleError(res, err);
     }
@@ -1252,7 +1344,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         .prepare('SELECT id, name, status, close_at, pickup_start FROM batches WHERE id = ? AND store_id = ?')
         .get(batchId, req.authUser!.storeId);
       if (!batch) {
-        res.status(404).json({ error: 'Batch tidak ditemukan.' });
+        res.status(404).json({ error: 'PO tidak ditemukan.' });
         return;
       }
 
@@ -1287,6 +1379,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         activeOrderCount,
         shoppingList: latest ? { ...latest, items } : null,
         historyCount: lists.length,
+        gaps: getShoppingListGaps(db, batchId),
       });
     } catch (err) {
       handleError(res, err);

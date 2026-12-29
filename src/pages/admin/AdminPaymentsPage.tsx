@@ -213,6 +213,7 @@ export function AdminPaymentsPage() {
       {/* Reject Reason Modal */}
       <Dialog
         open={Boolean(rejectTarget)}
+        persistent
         onClose={() => setRejectTarget(null)}
         title="Tolak Bukti Pembayaran"
         description={`Pesanan ${rejectTarget?.order_code} · Wajib sertakan alasan agar pembeli bisa mengunggah ulang.`}

@@ -1,3 +1,5 @@
+import type { BreakEvenProgress, ProductCost } from './profit';
+
 export type UserRole = 'buyer' | 'admin';
 export type BatchStatus = 'open' | 'closed' | 'production' | 'done';
 export type OrderStatus =
@@ -83,6 +85,16 @@ export interface BatchListItem {
   order_count?: number;
   revenue?: number;
   shopping_list_count?: number;
+  cost_utilities?: number;
+  cost_labor?: number;
+  cost_other?: number;
+}
+
+/** Biaya operasional satu PO, di luar bahan */
+export interface OperatingCosts {
+  utilities: number;
+  labor: number;
+  other: number;
 }
 
 export interface OrderItemSummary {
@@ -155,6 +167,10 @@ export interface IngredientRecord {
   unit: string;
   current_stock: number;
   unit_cost: number;
+  /** Harga beli per kemasan, mis. 1 kg Rp14.500. Null untuk data lama. */
+  pack_qty: number | null;
+  pack_unit: string | null;
+  pack_price: number | null;
   created_at: string;
 }
 
@@ -165,6 +181,7 @@ export interface RecipeIngredientRow {
   unit: string;
   ingredient_name?: string;
   unit_cost?: number;
+  stock_unit?: string;
 }
 
 export interface AdminProductRecord {
@@ -176,6 +193,8 @@ export interface AdminProductRecord {
   price: number;
   image_url: string;
   is_active: boolean;
+  /** Perkiraan modal bahan per item, dipakai jika resep belum ada */
+  estimated_cost: number | null;
   created_at: string;
   recipe: {
     id: number;
@@ -216,4 +235,19 @@ export interface NotificationItem {
   link: string;
   is_read: number;
   created_at: string;
+}
+
+export interface BatchBreakEven extends BreakEvenProgress {
+  /** Item dari pesanan yang DP-nya belum terverifikasi; belum dihitung ke progres */
+  pendingItems: number;
+  costs: OperatingCosts;
+  products: Array<ProductCost & { productId: number; name: string; price: number }>;
+}
+
+/** Produk terpesan yang bahannya tidak masuk (penuh) ke daftar belanja */
+export interface ShoppingListGap {
+  name: string;
+  qty: number;
+  unit: string;
+  reason: string;
 }

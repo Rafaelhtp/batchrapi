@@ -94,7 +94,7 @@ export function CheckoutPage() {
           description="Pilih produk pada halaman batch terlebih dahulu sebelum menuju checkout."
           action={
             <Button onClick={() => navigate(batchId ? `/batches/${batchId}` : '/')}>
-              Pilih Menu di Batch
+              Pilih Menu
             </Button>
           }
         />
@@ -153,7 +153,7 @@ export function CheckoutPage() {
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-stone-900"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        Kembali ke Detail Batch
+        Kembali ke Detail PO
       </Link>
 
       <div>

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS products (
   price INTEGER NOT NULL CHECK (price >= 0),
   image_url TEXT NOT NULL DEFAULT '',
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  estimated_cost INTEGER CHECK (estimated_cost IS NULL OR estimated_cost > 0),
   created_at TEXT NOT NULL
 );
 
@@ -51,7 +52,10 @@ CREATE TABLE IF NOT EXISTS ingredients (
   name TEXT NOT NULL,
   unit TEXT NOT NULL,
   current_stock REAL NOT NULL DEFAULT 0 CHECK (current_stock >= 0),
-  unit_cost INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  unit_cost REAL NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  pack_qty REAL CHECK (pack_qty IS NULL OR pack_qty > 0),
+  pack_unit TEXT,
+  pack_price INTEGER CHECK (pack_price IS NULL OR pack_price >= 0),
   created_at TEXT NOT NULL
 );
 
@@ -84,6 +88,9 @@ CREATE TABLE IF NOT EXISTS batches (
   dp_percentage INTEGER NOT NULL DEFAULT 50 CHECK (dp_percentage >= 10 AND dp_percentage <= 90),
   status TEXT NOT NULL CHECK (status IN ('open', 'closed', 'production', 'done')),
   notes TEXT NOT NULL DEFAULT '',
+  cost_utilities INTEGER NOT NULL DEFAULT 0 CHECK (cost_utilities >= 0),
+  cost_labor INTEGER NOT NULL DEFAULT 0 CHECK (cost_labor >= 0),
+  cost_other INTEGER NOT NULL DEFAULT 0 CHECK (cost_other >= 0),
   created_at TEXT NOT NULL
 );
 
@@ -183,6 +190,31 @@ CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
 `;
 
+/** Menambah kolom baru ke database lama tanpa menghapus data yang sudah ada. */
+export function migrateDatabase(db: DB) {
+  const hasColumn = (table: string, column: string) =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((c) => c.name === column);
+  const addColumn = (table: string, column: string, definition: string) => {
+    if (hasColumn(table, column)) return false;
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    return true;
+  };
+
+  db.transaction(() => {
+    addColumn('ingredients', 'pack_qty', 'REAL CHECK (pack_qty IS NULL OR pack_qty > 0)');
+    addColumn('ingredients', 'pack_unit', 'TEXT');
+    addColumn('ingredients', 'pack_price', 'INTEGER CHECK (pack_price IS NULL OR pack_price >= 0)');
+    addColumn('products', 'estimated_cost', 'INTEGER CHECK (estimated_cost IS NULL OR estimated_cost > 0)');
+    addColumn('batches', 'cost_utilities', 'INTEGER NOT NULL DEFAULT 0 CHECK (cost_utilities >= 0)');
+    addColumn('batches', 'cost_labor', 'INTEGER NOT NULL DEFAULT 0 CHECK (cost_labor >= 0)');
+    const addedOther = addColumn('batches', 'cost_other', 'INTEGER NOT NULL DEFAULT 0 CHECK (cost_other >= 0)');
+    // Versi awal fitur ini menyimpan satu angka total (fixed_cost); pindahkan ke "Bensin & lainnya".
+    if (addedOther && hasColumn('batches', 'fixed_cost')) {
+      db.exec('UPDATE batches SET cost_other = fixed_cost');
+    }
+  }).immediate();
+}
+
 export function createDatabase(dbPath?: string): DB {
   const target = dbPath ?? process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'batchrapi.db');
   if (target !== ':memory:') {
@@ -193,6 +225,7 @@ export function createDatabase(dbPath?: string): DB {
   }
   const db = new Database(target);
   db.exec(SCHEMA_SQL);
+  migrateDatabase(db);
   return db;
 }
 

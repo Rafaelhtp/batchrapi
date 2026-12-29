@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Calculator, ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { BatchListItem, BatchProductItem, BatchStatus, OrderStatus, PickupSlot } from '../../lib/types';
+import type { BatchBreakEven, BatchListItem, BatchProductItem, BatchStatus, OrderStatus, PickupSlot } from '../../lib/types';
 import {
   BATCH_STATUS_META,
   formatDateTimeWIB,
@@ -13,8 +13,9 @@ import {
   ORDER_STATUS_META,
 } from '../../lib/utils';
 import { AdminLayout } from '../../components/domain/AdminLayout';
+import { BreakEvenCard } from '../../components/domain/BreakEvenCard';
 import { QuotaBar } from '../../components/domain/QuotaBar';
-import { Button, Skeleton } from '../../components/ui/primitives';
+import { Button, Dialog, Skeleton } from '../../components/ui/primitives';
 
 interface BatchOrderRow {
   id: number;
@@ -29,6 +30,29 @@ interface BatchOrderRow {
   slot_end: string;
 }
 
+const STATUS_CONFIRM: Record<BatchStatus, { title: string; detail: string; action: string }> = {
+  open: {
+    title: 'Buka PO ini lagi?',
+    detail: 'Pembeli bisa memesan lagi selama kuota masih ada dan waktu tutupnya belum lewat.',
+    action: 'Ya, Buka PO',
+  },
+  closed: {
+    title: 'Tutup PO sekarang?',
+    detail: 'Pembeli tidak bisa memesan lagi. Setelah ditutup, Anda bisa membuat daftar belanja.',
+    action: 'Ya, Tutup PO',
+  },
+  production: {
+    title: 'Mulai produksi?',
+    detail: 'PO ditandai sedang dibuat dan pembeli tidak bisa memesan lagi.',
+    action: 'Ya, Mulai Produksi',
+  },
+  done: {
+    title: 'Tandai PO selesai?',
+    detail: 'Pastikan semua pesanan sudah diambil dan pembayarannya lunas.',
+    action: 'Ya, Selesai',
+  },
+};
+
 export function AdminBatchDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -38,9 +62,11 @@ export function AdminBatchDetailPage() {
   const [slots, setSlots] = useState<PickupSlot[]>([]);
   const [orders, setOrders] = useState<BatchOrderRow[]>([]);
   const [latestSL, setLatestSL] = useState<{ id: number; total_estimated_cost: number; generated_at: string } | null>(null);
+  const [breakEven, setBreakEven] = useState<BatchBreakEven | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'orders' | 'slots' | 'products'>('orders');
   const [generating, setGenerating] = useState(false);
+  const [pendingStatus, setPendingStatus] = useState<BatchStatus | null>(null);
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -51,14 +77,16 @@ export function AdminBatchDetailPage() {
         pickupSlots: PickupSlot[];
         orders: BatchOrderRow[];
         latestShoppingList: { id: number; total_estimated_cost: number; generated_at: string } | null;
+        breakEven: BatchBreakEven;
       }>(`/api/admin/batches/${id}`);
       setBatch(res.batch);
       setProducts(res.products);
       setSlots(res.pickupSlots);
       setOrders(res.orders);
       setLatestSL(res.latestShoppingList);
+      setBreakEven(res.breakEven);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat detail batch.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat detail PO.');
     } finally {
       setLoading(false);
     }
@@ -75,10 +103,10 @@ export function AdminBatchDetailPage() {
         method: 'PATCH',
         body: JSON.stringify({ status: newStatus }),
       });
-      toast.success(`Status batch diubah ke ${BATCH_STATUS_META[newStatus].label}.`);
+      toast.success(`Status PO diubah ke ${BATCH_STATUS_META[newStatus].label}.`);
       await loadDetail();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal mengubah status batch.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal mengubah status PO.');
     }
   };
 
@@ -87,7 +115,7 @@ export function AdminBatchDetailPage() {
     setGenerating(true);
     try {
       await apiFetch(`/api/admin/batches/${batch.id}/shopping-list`, { method: 'POST' });
-      toast.success('Daftar belanja bahan baku (BoM) berhasil di-generate!');
+      toast.success('Daftar belanja berhasil dibuat!');
       navigate(`/admin/batches/${batch.id}/shopping-list`);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal membuat daftar belanja.');
@@ -111,7 +139,7 @@ export function AdminBatchDetailPage() {
 
   if (loading || !batch) {
     return (
-      <AdminLayout title="Detail Batch">
+      <AdminLayout title="Detail PO">
         <Skeleton className="h-44 w-full" />
         <Skeleton className="h-64 w-full" />
       </AdminLayout>
@@ -142,12 +170,12 @@ export function AdminBatchDetailPage() {
             title={
               canGenerateBoM
                 ? 'Hitung kebutuhan belanja bahan baku otomatis'
-                : 'Tutup batch PO terlebih dahulu untuk menghitung daftar belanja'
+                : 'Tutup PO terlebih dahulu untuk membuat daftar belanja'
             }
             onClick={() => void handleGenerateShoppingList()}
           >
             <Calculator className="w-4 h-4" />
-            {generating ? 'Menghitung BoM...' : 'Generate Daftar Belanja'}
+            {generating ? 'Menghitung...' : 'Buat Daftar Belanja'}
           </Button>
         </div>
       }
@@ -157,20 +185,21 @@ export function AdminBatchDetailPage() {
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-stone-900"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        Kembali ke Daftar Batch
+        Kembali ke Jadwal PO
       </Link>
 
       {/* Status & Quota Control Bar */}
       <section className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="text-xs text-stone-500">Status Siklus Batch</div>
+            <div className="text-xs text-stone-500">Status PO</div>
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               {(['open', 'closed', 'production', 'done'] as BatchStatus[]).map((st) => (
                 <button
                   key={st}
                   type="button"
-                  onClick={() => void handleStatusChange(st)}
+                  aria-pressed={batch.status === st}
+                  onClick={() => batch.status !== st && setPendingStatus(st)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
                     batch.status === st
                       ? 'bg-stone-900 text-white border-stone-900'
@@ -185,13 +214,15 @@ export function AdminBatchDetailPage() {
 
           {!canGenerateBoM && (
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 max-w-sm">
-              Ubah status ke <strong>PO Ditutup</strong> untuk mengaktifkan tombol <em>Generate Daftar Belanja (BoM)</em>.
+              Ubah status ke <strong>PO Ditutup</strong> untuk membuat daftar belanja.
             </p>
           )}
         </div>
 
         <QuotaBar booked={batch.booked_quota} max={batch.max_quota} />
       </section>
+
+      {breakEven && <BreakEvenCard batchId={batch.id} data={breakEven} onChange={setBreakEven} />}
 
       {/* Tabs */}
       <div className="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-lg border border-stone-200/80">
@@ -215,6 +246,27 @@ export function AdminBatchDetailPage() {
         ))}
       </div>
 
+      <Dialog
+        open={pendingStatus !== null}
+        onClose={() => setPendingStatus(null)}
+        title={pendingStatus ? STATUS_CONFIRM[pendingStatus].title : ''}
+      >
+        <p className="text-sm text-stone-700">{pendingStatus && STATUS_CONFIRM[pendingStatus].detail}</p>
+        <div className="flex justify-end gap-2 pt-5">
+          <Button variant="outline" onClick={() => setPendingStatus(null)}>
+            Batal
+          </Button>
+          <Button
+            onClick={() => {
+              if (pendingStatus) void handleStatusChange(pendingStatus);
+              setPendingStatus(null);
+            }}
+          >
+            {pendingStatus && STATUS_CONFIRM[pendingStatus].action}
+          </Button>
+        </div>
+      </Dialog>
+
       {tab === 'orders' && (
         <div className="bg-white border border-stone-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
@@ -225,7 +277,7 @@ export function AdminBatchDetailPage() {
                   <th className="py-3 px-4">Pembeli</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Terbayar / Total</th>
-                  <th className="py-3 px-4">Pickup Code</th>
+                  <th className="py-3 px-4">Kode Ambil</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -308,9 +360,9 @@ export function AdminBatchDetailPage() {
               <thead>
                 <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
                   <th className="py-3 px-4">Produk</th>
-                  <th className="py-3 px-4 text-right">Harga Batch</th>
+                  <th className="py-3 px-4 text-right">Harga</th>
                   <th className="py-3 px-4 text-right">Terpesan / Kuota</th>
-                  <th className="py-3 px-4">Resep BoM</th>
+                  <th className="py-3 px-4">Resep</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">

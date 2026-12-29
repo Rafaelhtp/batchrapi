@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, setAuthToken } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import type { AuthUser, NotificationItem } from '../lib/types';
+import { toast } from 'sonner';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -27,6 +28,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [ready, setReady] = useState(false);
 
   const refreshNotifications = useCallback(async () => {
     if (!user) {
@@ -54,11 +56,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user, refreshNotifications]);
 
   const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
-    const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/login', {
+    const res = await apiFetch<{ user: AuthUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    setAuthToken(res.token);
     setUser(res.user);
     return res.user;
   }, []);
@@ -73,11 +74,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       storeName?: string;
       storeCity?: string;
     }): Promise<AuthUser> => {
-      const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/register', {
+      const res = await apiFetch<{ user: AuthUser }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      setAuthToken(res.token);
       setUser(res.user);
       return res.user;
     },
@@ -85,19 +85,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    setAuthToken(null);
+    void apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {
+      toast.error('Gagal keluar. Periksa koneksi, lalu coba lagi.');
+    });
     setUser(null);
     setNotifications([]);
   }, []);
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await apiFetch<{ user: AuthUser }>('/api/auth/me');
+      const res = await apiFetch<{ user: AuthUser | null }>('/api/auth/me');
       setUser(res.user);
     } catch {
-      logout();
+      // Gangguan jaringan sesaat tidak boleh membuat pengguna keluar
     }
-  }, [logout]);
+  }, []);
+
+  // Pulihkan login setelah halaman di-refresh
+  useEffect(() => {
+    void refreshUser().finally(() => setReady(true));
+  }, [refreshUser]);
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!user) return;
@@ -121,7 +128,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser,
       }}
     >
-      {children}
+      {/* Tunggu pengecekan login supaya halaman tidak sempat menampilkan "silakan masuk" */}
+      {ready ? children : <div className="min-h-screen bg-[#FAFAF9]" aria-busy="true" />}
     </AuthContext.Provider>
   );
 }

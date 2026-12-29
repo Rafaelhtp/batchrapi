@@ -275,7 +275,7 @@ describe('BatchRapi Core Business Engine', () => {
     expect(tepung.estimatedCost).toBe(0);
 
     // Generating BoM on an OPEN batch must be blocked
-    expect(() => generateShoppingList(db, adminSariId, openBatchId)).toThrow(/Closed/i);
+    expect(() => generateShoppingList(db, adminSariId, openBatchId)).toThrow(/setelah PO ditutup/i);
   });
 
   it('8. Pickup code verification transitions ready/paid order to picked_up and rejects unpaid or already picked_up orders', () => {

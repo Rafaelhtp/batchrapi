@@ -316,6 +316,12 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean } = {}) {
       ).lastInsertRowid,
     );
 
+    // Biaya operasional contoh (gas & listrik, upah, lainnya) untuk fitur Simulasi Anti-Boncos
+    const setCosts = db.prepare('UPDATE batches SET cost_utilities = ?, cost_labor = ?, cost_other = ? WHERE id = ?');
+    setCosts.run(50000, 100000, 30000, batchOpenSariId);
+    setCosts.run(40000, 90000, 20000, batchClosedSariId);
+    setCosts.run(35000, 70000, 15000, batchOpenRinaId);
+
     // 7. Batch Products
     const insertBp = db.prepare(
       `INSERT INTO batch_products (batch_id, product_id, price_override, quota, booked_qty)

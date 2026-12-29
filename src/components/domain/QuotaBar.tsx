@@ -3,7 +3,7 @@ import { cn } from '../../lib/utils';
 export function QuotaBar({
   booked,
   max,
-  label = 'Kuota Batch',
+  label = 'Kuota PO',
   compact = false,
 }: {
   booked: number;

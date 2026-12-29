@@ -5,6 +5,7 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { getDb } from './src/db/connection.ts';
 import { seedDatabase } from './src/db/seed.ts';
+import { hasPersistentSecret } from './src/server/auth.ts';
 import { createApiRouter } from './src/server/routes.ts';
 
 async function startServer() {
@@ -53,7 +54,10 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BatchRapi server running on http://0.0.0.0:${PORT}`);
+    console.log(`BatchRapi berjalan di http://localhost:${PORT}`);
+    if (!hasPersistentSecret()) {
+      console.warn('SESSION_SECRET belum diatur di .env: semua pengguna harus login ulang setiap server dinyalakan ulang.');
+    }
   });
 }
 

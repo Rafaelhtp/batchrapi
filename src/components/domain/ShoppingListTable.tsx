@@ -1,6 +1,6 @@
 import { AlertTriangle, Download, Printer } from 'lucide-react';
 import type { ShoppingListItemRow } from '../../lib/types';
-import { formatDateTimeWIB, formatQty, formatRupiah } from '../../lib/utils';
+import { formatDateTimeWIB, formatQty, formatRupiah, formatUnitPrice } from '../../lib/utils';
 import { Button } from '../ui/primitives';
 
 export function ShoppingListTable({
@@ -21,7 +21,7 @@ export function ShoppingListTable({
       'Bahan Baku',
       'Satuan',
       'Kebutuhan Produksi',
-      'Stok Saat Snapshot',
+      'Stok Saat Dihitung',
       'Harus Dibeli',
       'Harga Satuan (Rp)',
       'Estimasi Biaya (Rp)',
@@ -50,7 +50,7 @@ export function ShoppingListTable({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-stone-200 rounded-xl p-5">
         <div>
           <div className="text-xs text-stone-500">
-            Snapshot di-generate pada {formatDateTimeWIB(generatedAt)} · {deficitCount} bahan perlu dibeli
+            Dibuat {formatDateTimeWIB(generatedAt)} · {deficitCount} bahan perlu dibeli
           </div>
           <div className="text-2xl font-extrabold font-mono tabular-nums text-stone-900 mt-1">
             {formatRupiah(totalEstimatedCost)}
@@ -120,7 +120,7 @@ export function ShoppingListTable({
                       {needsPurchase ? `${formatQty(item.to_buy_qty)} ${item.unit}` : 'Cukup (0)'}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-stone-600 whitespace-nowrap">
-                      {formatRupiah(item.unit_cost)}
+                      {formatUnitPrice(item.unit_cost)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-stone-900 whitespace-nowrap">
                       {formatRupiah(item.estimated_cost)}

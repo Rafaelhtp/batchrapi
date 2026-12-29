@@ -26,7 +26,7 @@ export function PaymentUploader({
     try {
       const url = await uploadImageFile(file);
       onChange(url);
-      toast.success('Bukti transfer berhasil diunggah.');
+      toast.success('Foto berhasil diunggah.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal mengunggah gambar.');
     } finally {
@@ -57,7 +57,7 @@ export function PaymentUploader({
           <div className="flex-1 min-w-0 space-y-1">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Bukti transfer siap dikirim</span>
+              <span>Foto siap disimpan</span>
             </div>
             <p className="text-xs text-stone-500 truncate">{value}</p>
             <div className="flex items-center gap-2 pt-1">
@@ -90,7 +90,7 @@ export function PaymentUploader({
         >
           <Upload className="w-5 h-5 text-stone-500" />
           <span className="text-sm font-semibold text-stone-800">
-            {uploading ? 'Mengunggah gambar...' : 'Pilih Foto Bukti Transfer'}
+            {uploading ? 'Mengunggah gambar...' : 'Pilih Foto'}
           </span>
           <span className="text-xs text-stone-500">{helperText}</span>
         </button>

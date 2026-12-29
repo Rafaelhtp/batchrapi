@@ -16,6 +16,11 @@ export function formatRupiah(amount: number): string {
   }).format(safe);
 }
 
+/** Harga per satuan kecil bisa berupa pecahan, mis. Rp 14,5 per gram. */
+export function formatUnitPrice(amount: number): string {
+  return `Rp ${formatQty(Number.isFinite(amount) ? amount : 0)}`;
+}
+
 export function formatQty(value: number): string {
   if (!Number.isFinite(value)) return '0';
   return new Intl.NumberFormat('id-ID', {

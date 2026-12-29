@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Calculator, Package } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Calculator, Package } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { ShoppingListRecord } from '../../lib/types';
+import type { ShoppingListGap, ShoppingListRecord } from '../../lib/types';
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { ShoppingListTable } from '../../components/domain/ShoppingListTable';
 import { Button, EmptyState, Skeleton } from '../../components/ui/primitives';
@@ -14,7 +14,7 @@ export function AdminShoppingListPage() {
   const [batch, setBatch] = useState<{ id: number; name: string; status: string } | null>(null);
   const [activeOrderCount, setActiveOrderCount] = useState(0);
   const [shoppingList, setShoppingList] = useState<ShoppingListRecord | null>(null);
-  const [historyCount, setHistoryCount] = useState(0);
+  const [gaps, setGaps] = useState<ShoppingListGap[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
 
@@ -25,12 +25,12 @@ export function AdminShoppingListPage() {
         batch: { id: number; name: string; status: string };
         activeOrderCount: number;
         shoppingList: ShoppingListRecord | null;
-        historyCount: number;
+        gaps: ShoppingListGap[];
       }>(`/api/admin/batches/${id}/shopping-list`);
       setBatch(res.batch);
       setActiveOrderCount(res.activeOrderCount);
       setShoppingList(res.shoppingList);
-      setHistoryCount(res.historyCount);
+      setGaps(res.gaps);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal memuat daftar belanja.');
     } finally {
@@ -47,7 +47,7 @@ export function AdminShoppingListPage() {
     setGenerating(true);
     try {
       await apiFetch(`/api/admin/batches/${batch.id}/shopping-list`, { method: 'POST' });
-      toast.success('Snapshot daftar belanja baru berhasil dibuat berdasarkan stok & order terkini.');
+      toast.success('Daftar belanja diperbarui sesuai stok dan pesanan terbaru.');
       await loadData();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal membuat daftar belanja.');
@@ -58,11 +58,11 @@ export function AdminShoppingListPage() {
 
   return (
     <AdminLayout
-      title="Kalkulator Daftar Belanja (BoM)"
+      title="Daftar Belanja"
       subtitle={
         batch
-          ? `${batch.name} · Menghitung ${activeOrderCount} order aktif (status >= DP Terverifikasi) · ${historyCount} snapshot tersimpan`
-          : 'Kalkulasi bahan baku otomatis berbasis resep produk.'
+          ? `${batch.name} · Dari ${activeOrderCount} pesanan yang DP-nya sudah diverifikasi`
+          : 'Kebutuhan bahan dihitung otomatis dari resep.'
       }
       action={
         <div className="flex flex-wrap items-center gap-2 no-print">
@@ -71,7 +71,7 @@ export function AdminShoppingListPage() {
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
           >
             <Package className="w-3.5 h-3.5" />
-            Stock Opname
+            Perbarui Stok
           </Link>
           <Button
             size="sm"
@@ -80,7 +80,7 @@ export function AdminShoppingListPage() {
             onClick={() => void handleRegenerate()}
           >
             <Calculator className="w-4 h-4" />
-            {generating ? 'Menghitung...' : shoppingList ? 'Hitung Ulang Snapshot' : 'Generate Daftar Belanja'}
+            {generating ? 'Menghitung...' : shoppingList ? 'Hitung Ulang' : 'Buat Daftar Belanja'}
           </Button>
         </div>
       }
@@ -91,29 +91,49 @@ export function AdminShoppingListPage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-stone-900"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Kembali ke Detail Batch
+          Kembali ke Detail PO
         </Link>
       </div>
+
+      {gaps.length > 0 && (
+        <div role="alert" className="flex gap-2.5 p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-900">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div className="text-xs space-y-1">
+            <div className="text-sm font-bold">Ada bahan yang belum masuk daftar ini</div>
+            <ul className="space-y-0.5">
+              {gaps.map((g) => (
+                <li key={`${g.name}-${g.reason}`}>
+                  <strong>
+                    {g.name} ({g.qty} {g.unit})
+                  </strong>
+                  : {g.reason}
+                </li>
+              ))}
+            </ul>
+            <p>Belanja bahannya secara terpisah, atau lengkapi di Produk &amp; Resep lalu klik Hitung Ulang.</p>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton className="h-72 w-full" />
       ) : !shoppingList ? (
         <EmptyState
-          title="Daftar belanja belum di-generate"
-          description="Pastikan status batch sudah Closed (PO Ditutup), lalu klik Generate Daftar Belanja untuk menghitung kebutuhan bahan baku dari seluruh order terverifikasi."
+          title="Daftar belanja belum dibuat"
+          description="Tutup PO lebih dulu, lalu buat daftar belanja. Kebutuhan bahan dihitung dari pesanan yang DP-nya sudah diverifikasi."
           action={
             <Button
               variant="accent"
               disabled={!batch || (batch.status !== 'closed' && batch.status !== 'production')}
               onClick={() => void handleRegenerate()}
             >
-              Generate Daftar Belanja Sekarang
+              Buat Daftar Belanja
             </Button>
           }
         />
       ) : (
         <ShoppingListTable
-          batchName={batch?.name ?? 'Batch'}
+          batchName={batch?.name ?? 'PO'}
           generatedAt={shoppingList.generated_at}
           totalEstimatedCost={shoppingList.total_estimated_cost}
           items={shoppingList.items}

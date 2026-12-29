@@ -3,10 +3,17 @@ import { ClipboardCheck, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
 import type { IngredientRecord } from '../../lib/types';
-import { formatQty, formatRupiah } from '../../lib/utils';
+import { compatibleUnits, smallestUnit } from '../../lib/profit';
+import { formatQty, formatRupiah, formatUnitPrice } from '../../lib/utils';
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
-import { Button, Dialog, EmptyState, Input, Label, Skeleton } from '../../components/ui/primitives';
+import {
+  EMPTY_PACK,
+  PackPriceFields,
+  toPack,
+  type PackDraft,
+} from '../../components/domain/IngredientPriceFields';
+import { Button, Dialog, EmptyState, Input, Label, Select, Skeleton } from '../../components/ui/primitives';
 
 export function AdminIngredientsPage() {
   const { user } = useAuth();
@@ -22,7 +29,7 @@ export function AdminIngredientsPage() {
   const [name, setName] = useState('');
   const [unit, setUnit] = useState('gram');
   const [currentStock, setCurrentStock] = useState(0);
-  const [unitCost, setUnitCost] = useState(0);
+  const [pack, setPack] = useState<PackDraft>(EMPTY_PACK);
   const [saving, setSaving] = useState(false);
 
   const loadIngredients = useCallback(async () => {
@@ -62,11 +69,11 @@ export function AdminIngredientsPage() {
         method: 'POST',
         body: JSON.stringify({ adjustments }),
       });
-      toast.success('Stock opname berhasil disimpan!');
+      toast.success('Stok berhasil diperbarui!');
       setOpnameMode(false);
       await loadIngredients();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal menyimpan stock opname.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memperbarui stok.');
     } finally {
       setSavingOpname(false);
     }
@@ -77,7 +84,7 @@ export function AdminIngredientsPage() {
     setName('');
     setUnit('gram');
     setCurrentStock(0);
-    setUnitCost(0);
+    setPack(EMPTY_PACK);
     setModalOpen(true);
   };
 
@@ -86,7 +93,13 @@ export function AdminIngredientsPage() {
     setName(ing.name);
     setUnit(ing.unit);
     setCurrentStock(ing.current_stock);
-    setUnitCost(ing.unit_cost);
+    // Data lama hanya punya harga per satuan; tampilkan per 1.000 gram/ml agar mudah dibaca.
+    const legacyQty = ing.unit === 'gram' || ing.unit === 'ml' ? 1000 : 1;
+    setPack({
+      qty: String(ing.pack_qty ?? legacyQty),
+      unit: ing.pack_unit ?? ing.unit,
+      price: String(ing.pack_price ?? Math.round(ing.unit_cost * legacyQty)),
+    });
     setModalOpen(true);
   };
 
@@ -98,7 +111,7 @@ export function AdminIngredientsPage() {
         name,
         unit,
         currentStock: Number(currentStock),
-        unitCost: Math.round(Number(unitCost)),
+        pack: toPack(pack),
       };
       if (editingId) {
         await apiFetch(`/api/admin/ingredients/${editingId}`, {
@@ -134,8 +147,8 @@ export function AdminIngredientsPage() {
 
   return (
     <AdminLayout
-      title="Bahan Baku & Stock Opname"
-      subtitle="Kelola stok dapur dan harga satuan bahan agar estimasi biaya belanja BoM selalu akurat."
+      title="Bahan & Stok"
+      subtitle="Catat harga beli dan stok bahan supaya modal dan daftar belanja akurat."
       action={
         <div className="flex items-center gap-2">
           {opnameMode ? (
@@ -145,14 +158,14 @@ export function AdminIngredientsPage() {
               </Button>
               <Button size="sm" variant="accent" disabled={savingOpname} onClick={() => void handleSaveOpname()}>
                 <Save className="w-4 h-4" />
-                {savingOpname ? 'Menyimpan...' : 'Simpan Stock Opname'}
+                {savingOpname ? 'Menyimpan...' : 'Simpan Stok'}
               </Button>
             </>
           ) : (
             <>
               <Button size="sm" variant="outline" onClick={startOpname} disabled={ingredients.length === 0}>
                 <ClipboardCheck className="w-4 h-4" />
-                Stock Opname
+                Perbarui Stok
               </Button>
               <Button size="sm" onClick={openCreate}>
                 <Plus className="w-4 h-4" />
@@ -179,7 +192,7 @@ export function AdminIngredientsPage() {
                 <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
                   <th className="py-3 px-4">Nama Bahan</th>
                   <th className="py-3 px-4 text-right">Stok Saat Ini</th>
-                  <th className="py-3 px-4 text-right">Harga / Satuan</th>
+                  <th className="py-3 px-4 text-right">Harga Beli</th>
                   <th className="py-3 px-4 text-right">Nilai Stok</th>
                   {!opnameMode && <th className="py-3 px-4 text-right">Aksi</th>}
                 </tr>
@@ -210,7 +223,18 @@ export function AdminIngredientsPage() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-stone-600">
-                      {formatRupiah(ing.unit_cost)}
+                      {ing.pack_price !== null && ing.pack_qty !== null ? (
+                        <>
+                          {formatRupiah(ing.pack_price)} / {formatQty(ing.pack_qty)} {ing.pack_unit}
+                          <div className="text-xs text-stone-400">
+                            {formatUnitPrice(ing.unit_cost)} per {ing.unit}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {formatUnitPrice(ing.unit_cost)} / {ing.unit}
+                        </>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-stone-900">
                       {formatRupiah(Math.round(ing.current_stock * ing.unit_cost))}
@@ -245,6 +269,7 @@ export function AdminIngredientsPage() {
 
       <Dialog
         open={modalOpen}
+        persistent
         onClose={() => setModalOpen(false)}
         title={editingId ? 'Edit Bahan Baku' : 'Tambah Bahan Baku Baru'}
       >
@@ -259,17 +284,17 @@ export function AdminIngredientsPage() {
               placeholder="Contoh: Mentega Wijsman"
             />
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <Label htmlFor="ing-unit">Satuan</Label>
-              <Input
-                id="ing-unit"
-                required
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="gram / ml / butir"
-              />
-            </div>
+          <PackPriceFields
+            value={pack}
+            onChange={(next) => {
+              setPack(next);
+              // Satuan stok ikut menyesuaikan jika tidak lagi cocok dengan satuan beli.
+              if (!compatibleUnits(next.unit).includes(unit)) setUnit(smallestUnit(next.unit));
+            }}
+            stockUnit={unit}
+            idPrefix="ing-pack"
+          />
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="ing-stock">Stok Saat Ini</Label>
               <Input
@@ -283,15 +308,14 @@ export function AdminIngredientsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="ing-cost">Harga / Satuan (Rp)</Label>
-              <Input
-                id="ing-cost"
-                type="number"
-                min={0}
-                required
-                value={unitCost}
-                onChange={(e) => setUnitCost(Number(e.target.value))}
-              />
+              <Label htmlFor="ing-unit">Satuan Stok</Label>
+              <Select id="ing-unit" value={unit} onChange={(e) => setUnit(e.target.value)}>
+                {[...new Set([unit, ...compatibleUnits(pack.unit)])].map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
