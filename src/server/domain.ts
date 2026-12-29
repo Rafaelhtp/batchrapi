@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import type { DB } from '../db/connection.ts';
+import { convertQty } from '../lib/profit.ts';
+import type { ShoppingListGap } from '../lib/types.ts';
 
 export class DomainError extends Error {
   public readonly statusCode: number;
@@ -169,11 +171,11 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
       | undefined;
 
     if (!batch) {
-      throw new DomainError('Batch Pre-Order tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
+      throw new DomainError('PO tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
     }
 
     if (batch.status !== 'open') {
-      throw new DomainError('Batch ini sudah ditutup dan tidak menerima pesanan baru.', 409, 'BATCH_CLOSED');
+      throw new DomainError('PO ini sudah ditutup dan tidak menerima pesanan baru.', 409, 'BATCH_CLOSED');
     }
 
     const nowMs = nowDate.getTime();
@@ -261,7 +263,7 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
       throw new DomainError(
         remainingBatchQuota <= 0
           ? 'Kuota habis untuk batch ini.'
-          : `Kuota batch tersisa ${remainingBatchQuota}, tidak mencukupi untuk ${totalQtyRequested} item.`,
+          : `Kuota PO tersisa ${remainingBatchQuota}, tidak mencukupi untuk ${totalQtyRequested} item.`,
         409,
         'QUOTA_EXCEEDED',
       );
@@ -672,6 +674,75 @@ function roundQty(val: number): number {
   return Math.round(val * 10000) / 10000;
 }
 
+interface BomRow {
+  product_name: string;
+  ordered_qty: number;
+  yield_qty: number;
+  recipe_qty: number;
+  recipe_unit: string;
+  ingredient_id: number;
+  ingredient_name: string;
+  ingredient_unit: string;
+  stock_qty: number;
+  unit_cost: number;
+  required_qty: number;
+}
+
+/** Satu baris per produk terpesan x bahan resepnya, hanya dari pesanan yang DP-nya terverifikasi. */
+function listBomRows(db: DB, batchId: number): BomRow[] {
+  return db
+    .prepare(
+      `SELECT p.name as product_name, SUM(oi.qty) as ordered_qty, r.yield_qty,
+              ri.qty as recipe_qty, ri.unit as recipe_unit,
+              ing.id as ingredient_id, ing.name as ingredient_name, ing.unit as ingredient_unit,
+              ing.current_stock as stock_qty, ing.unit_cost, 0 as required_qty
+       FROM orders o
+       JOIN order_items oi ON oi.order_id = o.id
+       JOIN batch_products bp ON bp.id = oi.batch_product_id
+       JOIN products p ON p.id = bp.product_id
+       JOIN recipes r ON r.product_id = p.id
+       JOIN recipe_ingredients ri ON ri.recipe_id = r.id
+       JOIN ingredients ing ON ing.id = ri.ingredient_id
+       WHERE o.batch_id = ?
+         AND o.status IN ('dp_paid', 'paid', 'ready', 'picked_up')
+       GROUP BY ri.id`,
+    )
+    .all(batchId) as BomRow[];
+}
+
+/** Produk terpesan yang bahannya tidak ikut terhitung di daftar belanja, supaya tidak terlewat diam-diam. */
+export function getShoppingListGaps(db: DB, batchId: number): ShoppingListGap[] {
+  const products = db
+    .prepare(
+      `SELECT p.id, p.name, p.unit, SUM(oi.qty) as qty,
+              (SELECT COUNT(*) FROM recipes r JOIN recipe_ingredients ri ON ri.recipe_id = r.id
+               WHERE r.product_id = p.id) as ingredient_count
+       FROM orders o
+       JOIN order_items oi ON oi.order_id = o.id
+       JOIN batch_products bp ON bp.id = oi.batch_product_id
+       JOIN products p ON p.id = bp.product_id
+       WHERE o.batch_id = ?
+         AND o.status IN ('dp_paid', 'paid', 'ready', 'picked_up')
+       GROUP BY p.id
+       ORDER BY p.name ASC`,
+    )
+    .all(batchId) as Array<{ name: string; unit: string; qty: number; ingredient_count: number }>;
+
+  const missing = products
+    .filter((p) => p.ingredient_count === 0)
+    .map((p) => ({ name: p.name, qty: p.qty, unit: p.unit, reason: 'resepnya belum diisi' }));
+  const units = new Map(products.map((p) => [p.name, p.unit]));
+  const mismatched = listBomRows(db, batchId)
+    .filter((row) => convertQty(row.recipe_qty, row.recipe_unit, row.ingredient_unit) === null)
+    .map((row) => ({
+      name: row.product_name,
+      qty: row.ordered_qty,
+      unit: units.get(row.product_name) ?? 'item',
+      reason: `satuan ${row.ingredient_name} tidak cocok (resep: ${row.recipe_unit}, stok: ${row.ingredient_unit})`,
+    }));
+  return [...missing, ...mismatched];
+}
+
 export function generateShoppingList(
   db: DB,
   adminUserId: number,
@@ -690,14 +761,14 @@ export function generateShoppingList(
       .get(batchId) as { id: number; store_id: number; status: string; owner_id: number } | undefined;
 
     if (!batch) {
-      throw new DomainError('Batch tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
+      throw new DomainError('PO tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
     }
     if (batch.owner_id !== adminUserId) {
-      throw new DomainError('Anda tidak berhak mengakses batch toko lain.', 403, 'FORBIDDEN');
+      throw new DomainError('Anda tidak berhak mengakses PO toko lain.', 403, 'FORBIDDEN');
     }
     if (batch.status !== 'closed' && batch.status !== 'production') {
       throw new DomainError(
-        'Daftar belanja hanya bisa di-generate saat status batch sudah Closed (tutup PO).',
+        'Daftar belanja baru bisa dibuat setelah PO ditutup.',
         409,
         'BATCH_NOT_CLOSED',
       );
@@ -711,35 +782,16 @@ export function generateShoppingList(
       )
       .get(batch.id) as { cnt: number };
 
-    // Explode active orders (status >= dp_paid) -> order_items -> product -> recipe -> recipe_ingredients
-    const bomRows = db
-      .prepare(
-        `SELECT
-           ing.id as ingredient_id,
-           ing.name as ingredient_name,
-           ing.unit as ingredient_unit,
-           ing.current_stock as stock_qty,
-           ing.unit_cost as unit_cost,
-           SUM((CAST(oi.qty AS REAL) / r.yield_qty) * ri.qty) as required_qty
-         FROM orders o
-         JOIN order_items oi ON oi.order_id = o.id
-         JOIN batch_products bp ON bp.id = oi.batch_product_id
-         JOIN recipes r ON r.product_id = bp.product_id
-         JOIN recipe_ingredients ri ON ri.recipe_id = r.id
-         JOIN ingredients ing ON ing.id = ri.ingredient_id
-         WHERE o.batch_id = ?
-           AND o.status IN ('dp_paid', 'paid', 'ready', 'picked_up')
-         GROUP BY ing.id, ing.name, ing.unit, ing.current_stock, ing.unit_cost
-         ORDER BY ing.name ASC`,
-      )
-      .all(batch.id) as Array<{
-      ingredient_id: number;
-      ingredient_name: string;
-      ingredient_unit: string;
-      stock_qty: number;
-      unit_cost: number;
-      required_qty: number;
-    }>;
+    // Jumlahkan kebutuhan per bahan dalam satuan stok. Satuan yang tidak cocok dilaporkan getShoppingListGaps.
+    const needs = new Map<number, BomRow>();
+    for (const row of listBomRows(db, batch.id)) {
+      const perRecipe = convertQty(row.recipe_qty, row.recipe_unit, row.ingredient_unit);
+      if (perRecipe === null) continue;
+      const current = needs.get(row.ingredient_id) ?? { ...row, required_qty: 0 };
+      current.required_qty += (row.ordered_qty / row.yield_qty) * perRecipe;
+      needs.set(row.ingredient_id, current);
+    }
+    const bomRows = [...needs.values()].sort((a, b) => a.ingredient_name.localeCompare(b.ingredient_name));
 
     let totalEstimatedCost = 0;
     const computedItems: ShoppingListSnapshotItem[] = bomRows.map((row) => {
@@ -910,7 +962,7 @@ export function ensureClosingSoonNotifications(db: DB, userId: number, now: Date
         db,
         userId,
         'batch_closing_soon',
-        'Batch PO segera tutup dalam < 1 jam!',
+        'PO segera tutup dalam < 1 jam!',
         `${b.name} akan segera ditutup. Pastikan pesanan dan bukti transfer Anda sudah lengkap.`,
         link,
         nowIso,

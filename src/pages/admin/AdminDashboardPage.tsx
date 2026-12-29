@@ -148,7 +148,7 @@ export function AdminDashboardPage() {
   return (
     <AdminLayout
       title="Dashboard Operasional UMKM"
-      subtitle="Pantau performa batch Pre-Order, verifikasi pembayaran, dan kebutuhan belanja bahan baku."
+      subtitle="Pantau jadwal PO, verifikasi pembayaran, dan kebutuhan belanja bahan baku."
       action={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => void openStoreSettings()}>
@@ -159,7 +159,7 @@ export function AdminDashboardPage() {
             to="/admin/batches"
             className="inline-flex items-center h-9 px-3.5 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold hover:bg-[#0284C7]"
           >
-            Kelola Batch PO
+            Kelola PO
           </Link>
         </div>
       }
@@ -187,16 +187,16 @@ export function AdminDashboardPage() {
               <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
                 {formatRupiah(summary.total_revenue)}
               </div>
-              <div className="text-[11px] text-stone-400 mt-1">Akumulasi DP &amp; lunas verified</div>
+              <div className="text-[11px] text-stone-400 mt-1">Akumulasi DP &amp; pelunasan terverifikasi</div>
             </div>
 
             <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <div className="text-xs text-stone-500">Kuota Batch Aktif</div>
+              <div className="text-xs text-stone-500">Kuota PO Aktif</div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-stone-950 mt-1">
                 {summary.quota_used}{' '}
                 <span className="text-sm font-normal text-stone-400">/ {summary.quota_total}</span>
               </div>
-              <div className="text-[11px] text-stone-400 mt-1">Terpesan di seluruh batch aktif</div>
+              <div className="text-[11px] text-stone-400 mt-1">Terpesan di seluruh PO aktif</div>
             </div>
 
             <Link
@@ -226,7 +226,7 @@ export function AdminDashboardPage() {
                 </div>
                 <div>
                   <div className="text-xs text-stone-500">
-                    Daftar Belanja BoM Terakhir · {formatDateTimeWIB(activeSL.generated_at)}
+                    Daftar Belanja Terakhir · {formatDateTimeWIB(activeSL.generated_at)}
                   </div>
                   <div className="text-sm font-bold text-stone-900 mt-0.5">
                     {activeSL.batch_name} — {activeSL.deficit_count} bahan kurang stok (estimasi{' '}
@@ -284,10 +284,10 @@ export function AdminDashboardPage() {
                 <thead>
                   <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
                     <th className="py-3 px-4">Kode &amp; Pembeli</th>
-                    <th className="py-3 px-4">Batch</th>
+                    <th className="py-3 px-4">PO</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Terbayar / Total</th>
-                    <th className="py-3 px-4">Pickup Code</th>
+                    <th className="py-3 px-4">Kode Ambil</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -344,6 +344,7 @@ export function AdminDashboardPage() {
       {/* Store Settings Dialog */}
       <Dialog
         open={storeModalOpen}
+        persistent
         onClose={() => setStoreModalOpen(false)}
         title="Pengaturan Profil Toko UMKM"
         description="Informasi rekening dan persentase DP default akan tampil saat pembeli checkout."

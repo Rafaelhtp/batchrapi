@@ -229,7 +229,7 @@ export function RegisterPage() {
             >
               <div className="text-sm font-bold text-stone-900">Pemilik UMKM</div>
               <div className="text-xs text-stone-500 mt-0.5">
-                Buka batch PO, hitung belanja BoM &amp; kelola pickup.
+                Buka PO, hitung untung &amp; belanja, kelola pengambilan.
               </div>
             </button>
           </div>

@@ -68,8 +68,8 @@ export function BatchDetailPage() {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12">
         <EmptyState
-          title="Batch PO tidak ditemukan"
-          description={error || 'Batch yang Anda cari tidak tersedia.'}
+          title="PO tidak ditemukan"
+          description={error || 'PO yang Anda cari tidak tersedia.'}
           action={<Button onClick={() => navigate('/')}>Kembali ke Daftar PO</Button>}
         />
       </div>
@@ -94,7 +94,7 @@ export function BatchDetailPage() {
     const currentInCart = getCartQty(bp.id);
 
     if (delta > 0 && isCurrentBatchInCart && totalItems + delta > remainingBatch) {
-      toast.warning(`Total item tidak bisa melebihi sisa kuota batch (${remainingBatch}).`);
+      toast.warning(`Total item tidak bisa melebihi sisa kuota PO (${remainingBatch}).`);
       return;
     }
 
@@ -177,7 +177,7 @@ export function BatchDetailPage() {
         </div>
 
         <div className="pt-2">
-          <QuotaBar booked={batch.booked_quota} max={batch.max_quota} label="Total Kuota Batch Real-Time" />
+          <QuotaBar booked={batch.booked_quota} max={batch.max_quota} label="Total Kuota PO" />
         </div>
       </section>
 
@@ -185,7 +185,7 @@ export function BatchDetailPage() {
         {/* Left: Products & Pickup Slots */}
         <div className="lg:col-span-8 space-y-8">
           <section className="space-y-4">
-            <h2 className="text-lg font-extrabold text-stone-950">Menu dalam Batch Ini</h2>
+            <h2 className="text-lg font-extrabold text-stone-950">Menu PO Ini</h2>
             <div className="space-y-4">
               {products.map((bp) => {
                 const remaining = Math.max(0, bp.quota - bp.booked_qty);
@@ -287,7 +287,7 @@ export function BatchDetailPage() {
 
             {!isOrderable ? (
               <p className="text-sm text-stone-600 bg-stone-50 border border-stone-200 rounded-lg p-3.5">
-                Batch ini sudah tidak menerima pesanan baru karena kuota terpenuhi atau periode PO telah berakhir.
+                PO ini sudah tidak menerima pesanan baru karena kuota terpenuhi atau periode PO telah berakhir.
               </p>
             ) : !isCurrentBatchInCart || cart.items.length === 0 ? (
               <p className="text-sm text-stone-500">
@@ -337,7 +337,7 @@ export function BatchDetailPage() {
       <Dialog
         open={Boolean(conflictItem)}
         onClose={() => setConflictItem(null)}
-        title="Ganti Batch di Keranjang?"
+        title="Ganti PO di Keranjang?"
         description="Satu pesanan hanya boleh berasal dari 1 batch Pre-Order (tidak bisa mencampur batch)."
       >
         <div className="space-y-4">
@@ -361,7 +361,7 @@ export function BatchDetailPage() {
                 setConflictItem(null);
               }}
             >
-              Ya, Ganti Batch
+              Ya, Ganti PO
             </Button>
           </div>
         </div>

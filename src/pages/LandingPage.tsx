@@ -70,7 +70,7 @@ export function LandingPage() {
                   href="#katalog-po"
                   className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-[#0EA5E9] text-white text-sm font-semibold hover:bg-[#0284C7] transition-colors"
                 >
-                  <span>Jelajahi Batch Open PO</span>
+                  <span>Lihat Open PO</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
                 <Link
@@ -108,7 +108,7 @@ export function LandingPage() {
               </p>
             </div>
             <div>
-              <div className="text-sm font-bold text-stone-900">03. Daftar Belanja Bahan (BoM)</div>
+              <div className="text-sm font-bold text-stone-900">03. Daftar Belanja Bahan</div>
               <p className="text-xs text-stone-500 mt-1 leading-relaxed">
                 Saat PO ditutup, sistem otomatis menghitung kebutuhan belanja bahan baku dikurangi stok dapur yang ada.
               </p>
@@ -121,7 +121,7 @@ export function LandingPage() {
       <section id="katalog-po" className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-extrabold text-stone-950">Batch Pre-Order Tersedia</h2>
+            <h2 className="text-2xl font-extrabold text-stone-950">Open PO Tersedia</h2>
             <p className="text-sm text-stone-500 mt-1">
               Pilih batch yang sedang buka, amankan kuota sebelum waktu hitung mundur berakhir.
             </p>
@@ -263,7 +263,7 @@ export function LandingPage() {
                   <span>{store.city}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums text-stone-700 font-medium">
-                    {store.open_batch_count ?? 0} Batch Buka
+                    {store.open_batch_count ?? 0} PO Buka
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-stone-950 group-hover:text-[#0EA5E9] transition-colors">

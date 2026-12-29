@@ -14,7 +14,7 @@ import { Button } from '../ui/primitives';
 
 const ADMIN_NAV = [
   { to: '/admin', label: 'Ringkasan', icon: LayoutDashboard, exact: true },
-  { to: '/admin/batches', label: 'Batch Open PO', icon: Layers },
+  { to: '/admin/batches', label: 'Jadwal PO', icon: Layers },
   { to: '/admin/payments', label: 'Verifikasi Bayar', icon: CreditCard },
   { to: '/admin/pickup', label: 'Jadwal Ambil', icon: CalendarCheck },
   { to: '/admin/products', label: 'Produk & Resep', icon: ChefHat },

@@ -129,6 +129,7 @@ export function Dialog({
   description,
   children,
   maxWidth = 'max-w-lg',
+  persistent = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -136,15 +137,25 @@ export function Dialog({
   description?: string;
   children: React.ReactNode;
   maxWidth?: string;
+  /** Untuk form: hanya bisa ditutup lewat tombol, supaya isian tidak hilang karena salah klik. */
+  persistent?: boolean;
 }) {
   useEffect(() => {
-    if (!open) return;
+    if (!open || persistent) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, persistent]);
+
+  // Browser bertanya dulu jika halaman di-refresh atau ditutup saat form masih terbuka
+  useEffect(() => {
+    if (!open || !persistent) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [open, persistent]);
 
   if (!open) return null;
 
@@ -154,7 +165,7 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
-      onClick={onClose}
+      onClick={persistent ? undefined : onClose}
     >
       <div
         className={cn(

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
-import type { AdminProductRecord, BatchListItem } from '../../lib/types';
+import type { AdminProductRecord, BatchListItem, OperatingCosts } from '../../lib/types';
 import {
   BATCH_STATUS_META,
   formatDateTimeWIB,
@@ -11,8 +11,11 @@ import {
   fromLocalWIBToIso,
   toLocalDateTimeInputValue,
 } from '../../lib/utils';
+import { resolveProductCost, simulateBatch } from '../../lib/profit';
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
+import { EMPTY_COSTS, totalCosts } from '../../components/domain/OperatingCostFields';
+import { ProfitSimulation, type SimulationProduct } from '../../components/domain/ProfitSimulation';
 import { QuotaBar } from '../../components/domain/QuotaBar';
 import {
   Button,
@@ -34,6 +37,22 @@ interface PickupSlotDraft {
   startTime: string;
   endTime: string;
   capacity: number;
+}
+
+/** Alasan untuk bertanya sekali lagi sebelum PO dibuka; null jika aman. */
+function getOpenRisk(items: SimulationProduct[], operatingCost: number, maxQuota: number) {
+  const missing = items.filter((p) => p.hpp === null).map((p) => p.name);
+  if (missing.length > 0) {
+    return {
+      title: `Modal bahan ${missing.join(', ')} belum lengkap`,
+      detail: 'Untung-ruginya belum bisa dihitung.',
+    };
+  }
+  const { status } = simulateBatch(items, operatingCost, maxQuota);
+  if (status === 'over_capacity' || status === 'no_margin') {
+    return { title: 'PO ini diperkirakan rugi', detail: 'Biayanya lebih besar daripada hasil penjualannya.' };
+  }
+  return null;
 }
 
 export function AdminBatchesPage() {
@@ -62,6 +81,10 @@ export function AdminBatchesPage() {
   const [maxQuota, setMaxQuota] = useState(40);
   const [dpPercentage, setDpPercentage] = useState(50);
   const [notes, setNotes] = useState('');
+  const [costs, setCosts] = useState<OperatingCosts>(EMPTY_COSTS);
+  const [costsPrefilled, setCostsPrefilled] = useState(false);
+  const [confirmRisk, setConfirmRisk] = useState(false);
+  const submitRowRef = useRef<HTMLDivElement>(null);
   const [selectedProducts, setSelectedProducts] = useState<BatchProductDraft[]>([]);
   const [slots, setSlots] = useState<PickupSlotDraft[]>(() => [
     {
@@ -85,7 +108,7 @@ export function AdminBatchesPage() {
       setBatches(bRes.batches);
       setProducts(pRes.products.filter((p) => p.is_active));
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat daftar batch.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat daftar PO.');
     } finally {
       setLoading(false);
     }
@@ -97,9 +120,24 @@ export function AdminBatchesPage() {
     }
   }, [user, loadData]);
 
+  // Peringatan mendorong tombol ke bawah; gulir supaya keduanya tetap terlihat di layar HP.
+  useEffect(() => {
+    if (confirmRisk) submitRowRef.current?.scrollIntoView({ block: 'end' });
+  }, [confirmRisk]);
+
   const openCreateModal = () => {
     setName('');
     setNotes('');
+    // PO mingguan biasanya biayanya mirip, jadi mulai dari isian terakhir.
+    const last = batches[0];
+    const lastCosts = {
+      utilities: last?.cost_utilities ?? 0,
+      labor: last?.cost_labor ?? 0,
+      other: last?.cost_other ?? 0,
+    };
+    setCosts(lastCosts);
+    setCostsPrefilled(totalCosts(lastCosts) > 0);
+    setConfirmRisk(false);
     setMaxQuota(40);
     setDpPercentage(50);
     setSelectedProducts(
@@ -120,11 +158,16 @@ export function AdminBatchesPage() {
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedProducts.length === 0) {
-      toast.error('Pilih minimal 1 produk untuk batch ini.');
+      toast.error('Pilih minimal 1 produk untuk PO ini.');
       return;
     }
     if (slots.length === 0) {
       toast.error('Tambahkan minimal 1 slot pengambilan.');
+      return;
+    }
+
+    if (risk && !confirmRisk) {
+      setConfirmRisk(true);
       return;
     }
 
@@ -141,6 +184,7 @@ export function AdminBatchesPage() {
           maxQuota: Number(maxQuota),
           dpPercentage: Number(dpPercentage),
           notes,
+          costs,
           products: selectedProducts.map((p) => ({
             productId: p.productId,
             quota: Number(p.quota),
@@ -153,25 +197,55 @@ export function AdminBatchesPage() {
           })),
         }),
       });
-      toast.success('Batch Open PO baru berhasil dibuat!');
+      toast.success('PO baru berhasil dibuka!');
       setCreateOpen(false);
       await loadData();
       navigate(`/admin/batches/${res.id}`);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal membuat batch.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal membuat PO.');
     } finally {
       setSaving(false);
     }
   };
 
+  const simulationProducts = selectedProducts.flatMap((sel): SimulationProduct[] => {
+    const product = products.find((p) => p.id === sel.productId);
+    if (!product) return [];
+    const cost = resolveProductCost(
+      product.recipe && {
+        yieldQty: product.recipe.yield_qty,
+        ingredients: product.recipe.ingredients.map((ri) => ({
+          name: ri.ingredient_name ?? 'bahan',
+          qty: ri.qty,
+          unit: ri.unit,
+          stockUnit: ri.stock_unit ?? ri.unit,
+          unitCost: ri.unit_cost ?? 0,
+        })),
+      },
+      product.estimated_cost,
+    );
+    return [
+      {
+        productId: product.id,
+        name: product.name,
+        unit: product.unit,
+        price: sel.priceOverride.trim() ? Number(sel.priceOverride) : product.price,
+        quota: Number(sel.quota),
+        ...cost,
+      },
+    ];
+  });
+
+  const risk = getOpenRisk(simulationProducts, totalCosts(costs), Number(maxQuota));
+
   return (
     <AdminLayout
-      title="Batch Open PO"
-      subtitle="Atur periode buka/tutup PO, kuota produk, dan slot jam pengambilan."
+      title="Jadwal PO"
+      subtitle="Atur jadwal buka-tutup PO, kuota produk, dan jam pengambilan."
       action={
         <Button size="sm" onClick={openCreateModal}>
           <Plus className="w-4 h-4" />
-          Buat Batch Baru
+          Buat PO Baru
         </Button>
       }
     >
@@ -182,12 +256,12 @@ export function AdminBatchesPage() {
         </div>
       ) : batches.length === 0 ? (
         <EmptyState
-          title="Belum ada batch Open PO"
-          description="Buat batch Pre-Order pertama Anda untuk mulai menerima pesanan dengan kuota terkunci."
+          title="Belum ada PO"
+          description="Buat PO pertama Anda untuk mulai menerima pesanan dengan kuota yang terkunci."
           action={
             <Button onClick={openCreateModal}>
               <Plus className="w-4 h-4" />
-              Buat Batch Pertama
+              Buat PO Pertama
             </Button>
           }
         />
@@ -231,7 +305,7 @@ export function AdminBatchesPage() {
                     to={`/admin/batches/${b.id}`}
                     className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold hover:bg-[#0284C7]"
                   >
-                    Kelola Batch
+                    Kelola PO
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
@@ -244,14 +318,15 @@ export function AdminBatchesPage() {
       {/* Create Batch Dialog */}
       <Dialog
         open={createOpen}
+        persistent
         onClose={() => setCreateOpen(false)}
-        title="Buat Batch Open PO Baru"
+        title="Buat PO Baru"
         description="Semua waktu diinput dalam zona waktu WIB (Asia/Jakarta)."
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleCreateBatch} className="space-y-5">
           <div>
-            <Label htmlFor="b-name">Nama Batch PO</Label>
+            <Label htmlFor="b-name">Nama PO</Label>
             <Input
               id="b-name"
               required
@@ -283,7 +358,7 @@ export function AdminBatchesPage() {
               />
             </div>
             <div>
-              <Label htmlFor="b-pstart">Mulai Pickup (WIB)</Label>
+              <Label htmlFor="b-pstart">Mulai Pengambilan (WIB)</Label>
               <Input
                 id="b-pstart"
                 type="datetime-local"
@@ -293,7 +368,7 @@ export function AdminBatchesPage() {
               />
             </div>
             <div>
-              <Label htmlFor="b-pend">Selesai Pickup (WIB)</Label>
+              <Label htmlFor="b-pend">Selesai Pengambilan (WIB)</Label>
               <Input
                 id="b-pend"
                 type="datetime-local"
@@ -306,7 +381,7 @@ export function AdminBatchesPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label htmlFor="b-quota">Kuota Maksimal Batch (total item)</Label>
+              <Label htmlFor="b-quota">Kuota Maksimal (total item)</Label>
               <Input
                 id="b-quota"
                 type="number"
@@ -401,6 +476,22 @@ export function AdminBatchesPage() {
             )}
           </div>
 
+          <ProfitSimulation
+            products={simulationProducts}
+            costs={costs}
+            costsPrefilled={costsPrefilled}
+            onCostsChange={(next) => {
+              setCosts(next);
+              setCostsPrefilled(false);
+            }}
+            onEstimateSaved={(productId, estimatedCost) =>
+              setProducts((prev) =>
+                prev.map((p) => (p.id === productId ? { ...p, estimated_cost: estimatedCost } : p)),
+              )
+            }
+            maxQuota={Number(maxQuota)}
+          />
+
           {/* Pickup Slots Builder */}
           <div className="space-y-2 border-t border-stone-200 pt-4">
             <div className="flex items-center justify-between">
@@ -470,7 +561,7 @@ export function AdminBatchesPage() {
           </div>
 
           <div>
-            <Label htmlFor="b-notes">Catatan Batch (Opsional)</Label>
+            <Label htmlFor="b-notes">Catatan PO (Opsional)</Label>
             <Textarea
               id="b-notes"
               value={notes}
@@ -479,12 +570,22 @@ export function AdminBatchesPage() {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          {risk && confirmRisk && (
+            <div role="alert" className="flex gap-2.5 p-3 rounded-lg border bg-amber-50 border-amber-200 text-amber-900">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              <div>
+                <div className="text-sm font-bold">{risk.title}</div>
+                <p className="text-xs mt-0.5">{risk.detail} Anda masih bisa memperbaikinya di bagian Simulasi.</p>
+              </div>
+            </div>
+          )}
+
+          <div ref={submitRowRef} className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
               Batal
             </Button>
             <Button type="submit" disabled={saving || products.length === 0}>
-              {saving ? 'Menyimpan...' : 'Publikasikan Batch PO'}
+              {saving ? 'Menyimpan...' : risk && confirmRisk ? 'Tetap Buka PO' : 'Buka PO'}
             </Button>
           </div>
         </form>

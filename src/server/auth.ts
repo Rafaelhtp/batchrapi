@@ -2,12 +2,17 @@ import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { DB } from '../db/connection.ts';
 
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+// Dipakai hanya jika SESSION_SECRET belum diatur: login tetap jalan, tetapi berakhir saat server dinyalakan ulang.
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
+export function hasPersistentSecret(): boolean {
+  return (process.env.SESSION_SECRET ?? '').length >= 16;
+}
+
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : EPHEMERAL_FALLBACK_SECRET;
+  return hasPersistentSecret() ? process.env.SESSION_SECRET! : EPHEMERAL_FALLBACK_SECRET;
 }
 
 export function hashPassword(password: string): string {
@@ -34,7 +39,7 @@ export interface SessionPayload {
   exp: number;
 }
 
-export function signSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+export function signSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = SESSION_TTL_SECONDS): string {
   const fullPayload: SessionPayload = {
     ...payload,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
@@ -123,16 +128,34 @@ export function loadUserById(db: DB, userId: number): AuthUser | null {
   };
 }
 
-export function extractBearerToken(req: Request): string | null {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return null;
-  const token = header.slice('Bearer '.length).trim();
-  return token || null;
+const SESSION_COOKIE = 'batchrapi_session';
+
+/** httpOnly: JavaScript di halaman tidak bisa membaca cookie ini. SameSite=Lax: situs lain tidak bisa memakainya untuk POST. */
+function cookieOptions(req: Request) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  return { httpOnly: true, sameSite: 'lax' as const, secure: isHttps, path: '/' };
+}
+
+export function startSession(req: Request, res: Response, user: AuthUser) {
+  const token = signSessionToken({ userId: user.id, email: user.email, role: user.role }, SESSION_TTL_SECONDS);
+  res.cookie(SESSION_COOKIE, token, { ...cookieOptions(req), maxAge: SESSION_TTL_SECONDS * 1000 });
+}
+
+export function endSession(req: Request, res: Response) {
+  res.clearCookie(SESSION_COOKIE, cookieOptions(req));
+}
+
+function readSessionToken(req: Request): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [name, value] = part.trim().split('=');
+    if (name === SESSION_COOKIE && value) return value;
+  }
+  return null;
 }
 
 export function createAuthMiddleware(db: DB) {
   const optionalAuth = (req: AuthedRequest, _res: Response, next: NextFunction) => {
-    const token = extractBearerToken(req);
+    const token = readSessionToken(req);
     if (token) {
       const payload = verifySessionToken(token);
       if (payload) {
@@ -146,7 +169,7 @@ export function createAuthMiddleware(db: DB) {
   };
 
   const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const token = extractBearerToken(req);
+    const token = readSessionToken(req);
     if (!token) {
       res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
       return;

@@ -118,7 +118,7 @@ export function StorePage() {
 
       {/* Store Batches */}
       <section className="space-y-4">
-        <h2 className="text-xl font-extrabold text-stone-950">Jadwal Batch Open PO</h2>
+        <h2 className="text-xl font-extrabold text-stone-950">Jadwal Open PO</h2>
         {batches.length === 0 ? (
           <EmptyState
             title="Belum ada batch PO"

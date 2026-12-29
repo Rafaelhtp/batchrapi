@@ -1,14 +1,3 @@
-// Auth token is kept strictly in memory (never in localStorage or sessionStorage)
-let memoryAuthToken: string | null = null;
-
-export function setAuthToken(token: string | null) {
-  memoryAuthToken = token;
-}
-
-export function getAuthToken(): string | null {
-  return memoryAuthToken;
-}
-
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code?: string;
@@ -21,11 +10,9 @@ export class ApiError extends Error {
   }
 }
 
+// Sesi login dikirim otomatis oleh browser lewat cookie httpOnly.
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
-  if (memoryAuthToken) {
-    headers.set('Authorization', `Bearer ${memoryAuthToken}`);
-  }
   if (typeof options.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }

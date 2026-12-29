@@ -29,7 +29,11 @@ export const ingredientSchema = z.object({
   name: z.string().trim().min(2, 'Nama bahan minimal 2 karakter').max(100),
   unit: z.string().trim().min(1, 'Satuan wajib diisi').max(30),
   currentStock: z.number().min(0, 'Stok tidak boleh negatif'),
-  unitCost: z.number().int().min(0, 'Harga satuan harus bilangan bulat >= 0'),
+  pack: z.object({
+    qty: z.number().positive('Isi kemasan harus lebih dari 0'),
+    unit: z.string().trim().min(1, 'Satuan kemasan wajib diisi').max(30),
+    price: z.number().int('Harga kemasan harus bilangan bulat').min(0, 'Harga tidak boleh negatif'),
+  }),
 });
 
 export const stockOpnameSchema = z.object({
@@ -43,6 +47,12 @@ export const stockOpnameSchema = z.object({
     .min(1, 'Minimal 1 bahan untuk diperbarui'),
 });
 
+const estimatedCostField = z
+  .number()
+  .int('Perkiraan modal harus bilangan bulat')
+  .positive('Perkiraan modal harus lebih dari 0')
+  .max(1_000_000_000, 'Perkiraan modal terlalu besar');
+
 export const productSchema = z.object({
   name: z.string().trim().min(2, 'Nama produk minimal 2 karakter').max(120),
   description: z.string().trim().max(600).default(''),
@@ -52,7 +62,7 @@ export const productSchema = z.object({
   isActive: z.boolean().optional().default(true),
   recipe: z
     .object({
-      yieldQty: z.number().positive('Hasil resep (yield) harus > 0'),
+      yieldQty: z.number().positive('Hasil per resep harus lebih dari 0'),
       yieldUnit: z.string().trim().min(1, 'Satuan hasil resep wajib diisi').max(40),
       notes: z.string().trim().max(400).optional().default(''),
       ingredients: z.array(
@@ -63,11 +73,23 @@ export const productSchema = z.object({
         }),
       ),
     })
+    .nullable()
     .optional(),
+  estimatedCost: estimatedCostField.nullable().optional(),
 });
 
+export const estimatedCostSchema = z.object({ estimatedCost: estimatedCostField });
+
+const costField = z
+  .number()
+  .int('Biaya harus bilangan bulat')
+  .min(0, 'Biaya tidak boleh negatif')
+  .max(1_000_000_000, 'Biaya terlalu besar');
+
+export const operatingCostsSchema = z.object({ utilities: costField, labor: costField, other: costField });
+
 export const createBatchSchema = z.object({
-  name: z.string().trim().min(3, 'Nama batch minimal 3 karakter').max(140),
+  name: z.string().trim().min(3, 'Nama PO minimal 3 karakter').max(140),
   openAt: z.string().datetime({ offset: true }),
   closeAt: z.string().datetime({ offset: true }),
   pickupStart: z.string().datetime({ offset: true }),
@@ -75,6 +97,7 @@ export const createBatchSchema = z.object({
   maxQuota: z.number().int().positive('Kuota maksimal harus > 0'),
   dpPercentage: z.number().int().min(10).max(90).default(50),
   notes: z.string().trim().max(600).optional().default(''),
+  costs: operatingCostsSchema.optional().default({ utilities: 0, labor: 0, other: 0 }),
   products: z
     .array(
       z.object({
@@ -83,7 +106,7 @@ export const createBatchSchema = z.object({
         quota: z.number().int().positive('Kuota produk harus > 0'),
       }),
     )
-    .min(1, 'Pilih minimal 1 produk untuk batch'),
+    .min(1, 'Pilih minimal 1 produk untuk PO'),
   pickupSlots: z
     .array(
       z.object({
