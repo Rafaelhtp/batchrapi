@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabase, migrateDatabase, type DB } from '../src/db/connection.ts';
 import { seedDatabase } from '../src/db/seed.ts';
 import { nextSetupStep } from '../src/lib/setup.ts';
+import { buildWhatsAppLink } from '../src/lib/utils.ts';
 import { recordPayment } from '../src/server/domain.ts';
 import { createApiRouter } from '../src/server/routes.ts';
 
@@ -301,5 +302,38 @@ describe('Alamat API yang salah', () => {
     const res = await call('GET', '/tidak-ada');
     expect(res.status).toBe(404);
     expect(res.body.error).toBeTruthy();
+  });
+});
+
+describe('Nomor WhatsApp', () => {
+  const register = (phone: string) =>
+    call('POST', '/auth/register', '', {
+      email: `${Math.random().toString(36).slice(2)}@contoh.test`,
+      password: 'rahasia123',
+      name: 'Budi',
+      phone,
+      role: 'buyer',
+    });
+
+  it('diseragamkan saat mendaftar, dan yang bukan nomor ditolak', async () => {
+    for (const phone of ['081234567890', '81234567890', '+62 812-3456-7890', '62 0812 3456 7890']) {
+      expect((await register(phone)).body.user?.phone, phone).toBe('6281234567890');
+    }
+    for (const phone of ['asdfghjkl', '0812', 'nomor saya 0812345678']) {
+      const res = await register(phone);
+      expect(res.status, phone).toBe(400);
+      expect(res.body.error, phone).toContain('Nomor WhatsApp');
+    }
+  });
+
+  it('aturannya sama di profil toko, karena pembeli menghubungi toko lewat nomor itu', async () => {
+    const sari = await login('sari@takar.test');
+    const save = (whatsapp: string) => call('PUT', '/admin/store', sari, { ...profile('BCA 111222333 a.n. Sari'), whatsapp });
+    expect((await save('nomor saya')).status).toBe(400);
+    expect((await save('0812-3456-7890')).body.store.whatsapp).toBe('6281234567890');
+  });
+
+  it('nomor lama yang tersimpan tanpa 0 atau 62 tetap menuju Indonesia, bukan Jepang (+81)', () => {
+    expect(buildWhatsAppLink('81234567890', 'Halo')).toBe('https://wa.me/6281234567890?text=Halo');
   });
 });

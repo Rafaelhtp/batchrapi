@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
+import { lockBatchCosts } from '../server/breakEven.ts';
 
 export type DB = Database.Database;
 
@@ -104,7 +105,16 @@ CREATE TABLE IF NOT EXISTS batch_products (
   price_override INTEGER CHECK (price_override IS NULL OR price_override >= 0),
   quota INTEGER NOT NULL CHECK (quota > 0),
   booked_qty INTEGER NOT NULL DEFAULT 0 CHECK (booked_qty >= 0),
+  locked_hpp INTEGER,
   UNIQUE(batch_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS batch_stock_usage (
+  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+  ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+  required_qty REAL NOT NULL CHECK (required_qty >= 0),
+  taken_qty REAL NOT NULL CHECK (taken_qty >= 0),
+  PRIMARY KEY (batch_id, ingredient_id)
 );
 
 CREATE TABLE IF NOT EXISTS pickup_slots (
@@ -172,6 +182,7 @@ CREATE TABLE IF NOT EXISTS shopping_list_items (
   ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE RESTRICT,
   required_qty REAL NOT NULL CHECK (required_qty >= 0),
   stock_qty REAL NOT NULL CHECK (stock_qty >= 0),
+  reserved_qty REAL NOT NULL DEFAULT 0 CHECK (reserved_qty >= 0),
   to_buy_qty REAL NOT NULL CHECK (to_buy_qty >= 0),
   estimated_cost INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost >= 0)
 );
@@ -199,10 +210,10 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_r
 
 /** Menambah kolom baru ke database lama tanpa menghapus data yang sudah ada. */
 export function migrateDatabase(db: DB) {
-  const hasColumn = (table: string, column: string) =>
-    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((c) => c.name === column);
+  const columnsOf = (table: string) => db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  const hasColumn = (table: string, column: string) => columnsOf(table).some((c) => c.name === column);
   const addColumn = (table: string, column: string, definition: string) => {
-    if (hasColumn(table, column)) return false;
+    if (columnsOf(table).length === 0 || hasColumn(table, column)) return false;
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     return true;
   };
@@ -237,6 +248,17 @@ export function migrateDatabase(db: DB) {
     addColumn('orders', 'customer_name', 'TEXT');
     addColumn('orders', 'customer_phone', 'TEXT');
     db.exec('CREATE INDEX IF NOT EXISTS idx_orders_payment_due ON orders(status, payment_due_at)');
+
+    // Harga dan laba PO dikunci. PO lama memakai harga produk dan modal yang berlaku saat database diperbarui.
+    addColumn('shopping_list_items', 'reserved_qty', 'REAL NOT NULL DEFAULT 0 CHECK (reserved_qty >= 0)');
+    if (hasColumn('batch_products', 'price_override')) {
+      db.exec(`UPDATE batch_products SET price_override = (SELECT price FROM products WHERE id = product_id)
+               WHERE price_override IS NULL`);
+    }
+    if (addColumn('batch_products', 'locked_hpp', 'INTEGER')) {
+      const finished = db.prepare(`SELECT id FROM batches WHERE status = 'done'`).pluck().all() as number[];
+      for (const batchId of finished) lockBatchCosts(db, batchId);
+    }
   }).immediate();
 }
 

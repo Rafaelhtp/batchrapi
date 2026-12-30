@@ -505,7 +505,7 @@ export function AdminDashboardPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <Label htmlFor="st-wa">WhatsApp (format 628...)</Label>
+                <Label htmlFor="st-wa">Nomor WhatsApp</Label>
                 <Input
                   id="st-wa"
                   required

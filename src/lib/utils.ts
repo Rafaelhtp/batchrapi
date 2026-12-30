@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { normalizeWhatsApp } from './phone.ts';
 import type { BatchStatus, OrderDetail, OrderItemSummary, OrderStatus, PaymentStatus } from './types';
 
 export function cn(...inputs: ClassValue[]) {
@@ -131,9 +132,7 @@ export function isSafeDisplayUrl(url: string | null | undefined): boolean {
 }
 
 export function buildWhatsAppLink(phone: string, text: string): string {
-  const digits = phone.replace(/[^0-9]/g, '');
-  const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
-  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+  return `https://wa.me/${normalizeWhatsApp(phone)}?text=${encodeURIComponent(text)}`;
 }
 
 /** Pesan untuk pembeli WhatsApp: mereka tidak punya akun, jadi rincian dan kode ambilnya dikirim lewat chat. */

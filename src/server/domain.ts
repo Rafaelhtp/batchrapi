@@ -1030,7 +1030,10 @@ export interface ShoppingListSnapshotItem {
   unit: string;
   unitCost: number;
   requiredQty: number;
+  /** Stok yang bisa dipakai PO ini, sudah dikurangi reservedQty */
   stockQty: number;
+  /** Stok yang sudah dijatah untuk PO lain */
+  reservedQty: number;
   toBuyQty: number;
   estimatedCost: number;
 }
@@ -1044,7 +1047,7 @@ export interface ShoppingListSnapshot {
   items: ShoppingListSnapshotItem[];
 }
 
-function roundQty(val: number): number {
+export function roundQty(val: number): number {
   return Math.round(val * 10000) / 10000;
 }
 
@@ -1082,6 +1085,40 @@ function listBomRows(db: DB, batchId: number): BomRow[] {
        GROUP BY ri.id`,
     )
     .all(batchId) as BomRow[];
+}
+
+/** Kebutuhan per bahan dalam satuan stok. Satuan yang tidak cocok dilaporkan getShoppingListGaps. */
+export function listIngredientNeeds(db: DB, batchId: number): BomRow[] {
+  const needs = new Map<number, BomRow>();
+  for (const row of listBomRows(db, batchId)) {
+    const perRecipe = convertQty(row.recipe_qty, row.recipe_unit, row.ingredient_unit);
+    if (perRecipe === null) continue;
+    const current = needs.get(row.ingredient_id) ?? { ...row, required_qty: 0 };
+    current.required_qty += (row.ordered_qty / row.yield_qty) * perRecipe;
+    needs.set(row.ingredient_id, current);
+  }
+  return [...needs.values()].sort((a, b) => a.ingredient_name.localeCompare(b.ingredient_name));
+}
+
+/**
+ * Stok yang sudah dijatah untuk PO lain yang belum dimasak. PO yang daftar belanjanya lebih dulu dibuat didahulukan,
+ * supaya kekurangan yang sama tidak masuk ke dua daftar belanja.
+ */
+function listReservedStock(db: DB, storeId: number, batchId: number): Map<number, number> {
+  const rows = db
+    .prepare(
+      `WITH lists AS (SELECT batch_id, MIN(id) as first_id, MAX(id) as latest_id FROM shopping_lists GROUP BY batch_id)
+       SELECT sli.ingredient_id, SUM(sli.required_qty) as qty
+       FROM batches b
+       JOIN lists l ON l.batch_id = b.id
+       JOIN shopping_list_items sli ON sli.shopping_list_id = l.latest_id
+       WHERE b.store_id = ? AND b.id != ? AND b.status != 'done'
+         AND NOT EXISTS (SELECT 1 FROM batch_stock_usage u WHERE u.batch_id = b.id)
+         AND l.first_id < COALESCE((SELECT first_id FROM lists WHERE batch_id = ?), l.first_id + 1)
+       GROUP BY sli.ingredient_id`,
+    )
+    .all(storeId, batchId, batchId) as Array<{ ingredient_id: number; qty: number }>;
+  return new Map(rows.map((r) => [r.ingredient_id, r.qty]));
 }
 
 /** Produk terpesan yang bahannya tidak ikut terhitung di daftar belanja, supaya tidak terlewat diam-diam. */
@@ -1157,21 +1194,18 @@ export function generateShoppingList(
       )
       .get(batch.id) as { cnt: number };
 
-    // Jumlahkan kebutuhan per bahan dalam satuan stok. Satuan yang tidak cocok dilaporkan getShoppingListGaps.
-    const needs = new Map<number, BomRow>();
-    for (const row of listBomRows(db, batch.id)) {
-      const perRecipe = convertQty(row.recipe_qty, row.recipe_unit, row.ingredient_unit);
-      if (perRecipe === null) continue;
-      const current = needs.get(row.ingredient_id) ?? { ...row, required_qty: 0 };
-      current.required_qty += (row.ordered_qty / row.yield_qty) * perRecipe;
-      needs.set(row.ingredient_id, current);
-    }
-    const bomRows = [...needs.values()].sort((a, b) => a.ingredient_name.localeCompare(b.ingredient_name));
+    const reserved = listReservedStock(db, batch.store_id, batch.id);
+    // Bahan yang sudah dipotong saat produksi PO ini dimulai tetap dihitung sebagai miliknya.
+    const ownTaken = db
+      .prepare('SELECT taken_qty FROM batch_stock_usage WHERE batch_id = ? AND ingredient_id = ?')
+      .pluck();
 
     let totalEstimatedCost = 0;
-    const computedItems: ShoppingListSnapshotItem[] = bomRows.map((row) => {
+    const computedItems: ShoppingListSnapshotItem[] = listIngredientNeeds(db, batch.id).map((row) => {
       const requiredQty = roundQty(row.required_qty);
-      const stockQty = roundQty(row.stock_qty);
+      const ownedQty = row.stock_qty + ((ownTaken.get(batch.id, row.ingredient_id) as number | undefined) ?? 0);
+      const reservedQty = roundQty(Math.min(ownedQty, reserved.get(row.ingredient_id) ?? 0));
+      const stockQty = roundQty(ownedQty - reservedQty);
       const toBuyQty = roundQty(Math.max(0, requiredQty - stockQty));
       // Integer Rupiah rounded up so UMKM never under-budgets
       const estimatedCost = toBuyQty > 0 ? Math.ceil(toBuyQty * row.unit_cost) : 0;
@@ -1184,6 +1218,7 @@ export function generateShoppingList(
         unitCost: row.unit_cost,
         requiredQty,
         stockQty,
+        reservedQty,
         toBuyQty,
         estimatedCost,
       };
@@ -1200,8 +1235,8 @@ export function generateShoppingList(
 
     const insertItemStmt = db.prepare(
       `INSERT INTO shopping_list_items (
-         shopping_list_id, ingredient_id, required_qty, stock_qty, to_buy_qty, estimated_cost
-       ) VALUES (?, ?, ?, ?, ?, ?)`,
+         shopping_list_id, ingredient_id, required_qty, stock_qty, reserved_qty, to_buy_qty, estimated_cost
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
 
     for (const item of computedItems) {
@@ -1210,6 +1245,7 @@ export function generateShoppingList(
         item.ingredientId,
         item.requiredQty,
         item.stockQty,
+        item.reservedQty,
         item.toBuyQty,
         item.estimatedCost,
       );
