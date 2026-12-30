@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { lockBatchCosts } from '../server/breakEven.ts';
+import { databasePath } from './storage.ts';
 
 export type DB = Database.Database;
 
@@ -262,18 +263,6 @@ export function migrateDatabase(db: DB) {
       for (const batchId of finished) lockBatchCosts(db, batchId);
     }
   }).immediate();
-}
-
-const databasePath = () => process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'takar.db');
-
-/**
- * Di Railway hanya folder volume yang bertahan saat aplikasi diperbarui; database di luar folder itu hilang.
- * `null` jika tidak berjalan di Railway, karena tidak ada cara untuk mengetahuinya.
- */
-export function isStoragePermanent(): boolean | null {
-  if (!process.env.RAILWAY_PROJECT_ID) return null;
-  const mount = process.env.RAILWAY_VOLUME_MOUNT_PATH;
-  return Boolean(mount) && !path.relative(mount!, databasePath()).startsWith('..');
 }
 
 export function createDatabase(dbPath?: string): DB {

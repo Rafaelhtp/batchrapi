@@ -7,6 +7,7 @@ import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabase, type DB } from '../src/db/connection.ts';
 import { restoreDemoData, seedDatabase } from '../src/db/seed.ts';
+import { databasePath, uploadsPath } from '../src/db/storage.ts';
 import { createApiRouter } from '../src/server/routes.ts';
 
 const HOUR = 3600 * 1000;
@@ -269,15 +270,26 @@ describe('Batas per pengunjung', () => {
 });
 
 describe('Penyimpanan di hosting', () => {
-  it('/health memberi tahu kalau database berada di luar volume, karena isinya hilang saat web diperbarui', async () => {
+  // Railway menawarkan isi .env.example sebagai variabel, jadi lokasi untuk laptop bisa ikut terpasang di sana.
+  beforeEach(() => {
+    vi.stubEnv('DATABASE_PATH', './data/takar.db');
+    vi.stubEnv('UPLOADS_DIR', './uploads');
+  });
+
+  it('di Railway, database dan gambar selalu masuk volume walau variabel lokasinya salah', () => {
+    expect(databasePath()).toBe('./data/takar.db');
+    expect(uploadsPath()).toBe(path.resolve('uploads'));
+
+    vi.stubEnv('RAILWAY_VOLUME_MOUNT_PATH', '/data');
+    expect(databasePath()).toBe(path.resolve('/data/takar.db'));
+    expect(uploadsPath()).toBe(path.resolve('/data/uploads'));
+  });
+
+  it('/health memberi tahu kalau volumenya belum terpasang, karena isinya hilang saat web diperbarui', async () => {
     await serve();
     const permanent = async () => (await call('GET', '/health')).body.permanentStorage;
     expect(await permanent()).toBeNull();
-
     vi.stubEnv('RAILWAY_PROJECT_ID', 'uji');
-    vi.stubEnv('DATABASE_PATH', '/data/takar.db');
-    expect(await permanent()).toBe(false);
-    vi.stubEnv('RAILWAY_VOLUME_MOUNT_PATH', '/app/data');
     expect(await permanent()).toBe(false);
     vi.stubEnv('RAILWAY_VOLUME_MOUNT_PATH', '/data');
     expect(await permanent()).toBe(true);

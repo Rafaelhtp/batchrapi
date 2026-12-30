@@ -8,6 +8,8 @@
 
 `Simulasi laba` → `Buka PO` → `Terima pesanan (kuota & jam ambil terkunci)` → `DP → pelunasan` → `Daftar belanja otomatis` → `Serah terima dengan kode ambil`.
 
+**Coba langsung:** [takar-production-71751258.up.railway.app](https://takar-production-71751258.up.railway.app) (tanpa mendaftar lewat [`/coba`](https://takar-production-71751258.up.railway.app/coba))
+
 ---
 
 ## Anti-Boncos: Tahu Untungnya Sebelum Memasak
@@ -139,16 +141,18 @@ npm run lint
 npm run build
 ```
 
+Ketiga pemeriksaan itu juga berjalan otomatis di GitHub setiap ada perubahan di `main` atau pull request (`.github/workflows/test.yml`).
+
 ### Menjalankan di Hosting
 
 `Dockerfile` memasang, membangun, dan menjalankan aplikasi di hosting yang mendukung Docker (misalnya Railway). Yang perlu diatur:
 
-1. Pasang **penyimpanan permanen** (volume) di folder `/data`. Database dan bukti transfer disimpan di sana.
+1. Pasang **penyimpanan permanen** (volume) di folder `/data`. Database dan bukti transfer disimpan di sana (`src/db/storage.ts`).
 2. Isi variabel **`SESSION_SECRET`** dengan kunci acak. Cara membuatnya ada di `.env.example`.
 
 Supaya web publik tidak mudah disalahgunakan, server membatasi per alamat pengunjung: 10 kali salah kata sandi per 15 menit, 20 pendaftaran, 30 dapur coba, dan 40 unggahan gambar per jam. Unggahan juga berhenti saat total gambar mencapai 300 MB, supaya database tetap punya ruang.
 
-Saat pertama kali menyala, database kosong otomatis diisi data contoh. Untuk memeriksa apakah server hidup, buka `/api/health`. Di Railway, `permanentStorage` di sana harus `true`; kalau `false`, volumenya belum terpasang di `/data` dan data hilang setiap kali web diperbarui.
+Saat pertama kali menyala, database kosong otomatis diisi data contoh. Untuk memeriksa apakah server hidup, buka `/api/health`. Di Railway, `permanentStorage` di sana harus `true`; kalau `false`, volumenya belum terpasang dan data hilang setiap kali web diperbarui.
 
 ---
 

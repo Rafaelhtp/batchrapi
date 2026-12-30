@@ -3,8 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import { Router, type NextFunction, type Response } from 'express';
 import type { ZodError } from 'zod';
-import { isStoragePermanent, type DB } from '../db/connection.ts';
+import type { DB } from '../db/connection.ts';
 import { refreshDemoDates, restoreDemoData } from '../db/seed.ts';
+import { isStoragePermanent } from '../db/storage.ts';
 import {
   createAuthMiddleware,
   hashPassword,
