@@ -14,7 +14,7 @@
   --color-leaf-100: #E1EFCF;
   --color-leaf-200: #C7DFA9;
   --color-leaf-300: #A5CB78;
-  --color-leaf-500: #5F9A33;
+  --color-leaf-500: #59922F;
   --color-leaf-700: #356B25;
   --color-leaf-900: #1D4220;
   --color-leaf-950: #12301A;
@@ -26,14 +26,19 @@
   /* Oranye: khusus peringatan (kuota menipis, belum dibayar) */
   --color-warn: #E9772B;
   --color-warn-ink: #B94A0C;
+  /* Warna label status; sedikit lebih gelap dari bawaan Tailwind supaya terbaca di latar mudanya */
+  --color-amber-700: #A94500;
+  --color-orange-700: #BC3100;
 
   --color-canvas: #F6F6EE;
   --color-cream: #F3EFDF;
 
-  /* Abu-abu bawaan digeser sedikit ke hijau hangat */
+  /* Abu-abu bawaan digeser sedikit ke hijau hangat. 400 dan 500 dipakai untuk teks, jadi kontrasnya minimal 4,5. */
   --color-stone-50: #F8F8F1;
   --color-stone-100: #F0F1E7;
   --color-stone-200: #E3E5D8;
+  --color-stone-400: #676D5F;
+  --color-stone-500: #5B6154;
   --color-stone-900: #1B2A20;
   --color-stone-950: #10201A;
 

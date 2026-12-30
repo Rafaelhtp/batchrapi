@@ -10,6 +10,7 @@ import { CheckoutPage } from './pages/CheckoutPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
+import { AccountPage } from './pages/AccountPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminBatchesPage } from './pages/admin/AdminBatchesPage';
 import { AdminBatchDetailPage } from './pages/admin/AdminBatchDetailPage';
@@ -64,6 +65,7 @@ export default function App() {
                 <Route path="/coba" element={<TrialPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
+                <Route path="/akun" element={<AccountPage />} />
 
                 {/* Admin UMKM Routes */}
                 <Route path="/admin" element={<AdminDashboardPage />} />

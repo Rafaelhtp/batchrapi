@@ -268,6 +268,22 @@ describe('Batas per pengunjung', () => {
   });
 });
 
+describe('Penyimpanan di hosting', () => {
+  it('/health memberi tahu kalau database berada di luar volume, karena isinya hilang saat web diperbarui', async () => {
+    await serve();
+    const permanent = async () => (await call('GET', '/health')).body.permanentStorage;
+    expect(await permanent()).toBeNull();
+
+    vi.stubEnv('RAILWAY_PROJECT_ID', 'uji');
+    vi.stubEnv('DATABASE_PATH', '/data/takar.db');
+    expect(await permanent()).toBe(false);
+    vi.stubEnv('RAILWAY_VOLUME_MOUNT_PATH', '/app/data');
+    expect(await permanent()).toBe(false);
+    vi.stubEnv('RAILWAY_VOLUME_MOUNT_PATH', '/data');
+    expect(await permanent()).toBe(true);
+  });
+});
+
 describe('Menghapus bahan', () => {
   let sari: string;
   const add = async () =>

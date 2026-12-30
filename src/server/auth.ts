@@ -37,12 +37,15 @@ export interface SessionPayload {
   email: string;
   role: 'buyer' | 'admin';
   exp: number;
+  /** Waktu sesi dibuat, dalam milidetik */
+  iat: number;
 }
 
-export function signSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = SESSION_TTL_SECONDS): string {
+export function signSessionToken(payload: Omit<SessionPayload, 'exp' | 'iat'>, ttlSeconds = SESSION_TTL_SECONDS): string {
   const fullPayload: SessionPayload = {
     ...payload,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    iat: Date.now(),
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
   const sig = crypto
@@ -157,12 +160,18 @@ function readSessionToken(req: Request): string | null {
   return null;
 }
 
+/** Sesi yang dibuat sebelum kata sandinya diganti tidak berlaku lagi, supaya perangkat lain ikut keluar. */
+function isSessionOutdated(db: DB, session: SessionPayload): boolean {
+  const changedAt = db.prepare('SELECT password_changed_at FROM users WHERE id = ?').pluck().get(session.userId) as string | null;
+  return Boolean(changedAt) && (session.iat ?? 0) < Date.parse(changedAt!);
+}
+
 export function createAuthMiddleware(db: DB) {
   const optionalAuth = (req: AuthedRequest, _res: Response, next: NextFunction) => {
     const token = readSessionToken(req);
     if (token) {
       const payload = verifySessionToken(token);
-      if (payload) {
+      if (payload && !isSessionOutdated(db, payload)) {
         const user = loadUserById(db, payload.userId);
         if (user) {
           req.authUser = user;
@@ -179,7 +188,7 @@ export function createAuthMiddleware(db: DB) {
       return;
     }
     const payload = verifySessionToken(token);
-    if (!payload) {
+    if (!payload || isSessionOutdated(db, payload)) {
       res.status(401).json({ error: 'Sesi tidak valid atau telah kedaluwarsa.' });
       return;
     }

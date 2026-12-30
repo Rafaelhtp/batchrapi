@@ -148,7 +148,7 @@ npm run build
 
 Supaya web publik tidak mudah disalahgunakan, server membatasi per alamat pengunjung: 10 kali salah kata sandi per 15 menit, 20 pendaftaran, 30 dapur coba, dan 40 unggahan gambar per jam. Unggahan juga berhenti saat total gambar mencapai 300 MB, supaya database tetap punya ruang.
 
-Saat pertama kali menyala, database kosong otomatis diisi data contoh. Untuk memeriksa apakah server hidup, buka `/api/health`.
+Saat pertama kali menyala, database kosong otomatis diisi data contoh. Untuk memeriksa apakah server hidup, buka `/api/health`. Di Railway, `permanentStorage` di sana harus `true`; kalau `false`, volumenya belum terpasang di `/data` dan data hilang setiap kali web diperbarui.
 
 ---
 
@@ -179,7 +179,7 @@ Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login c
 | **Pembeli 2** | Nadia Kusuma | `nadia@pembeli.id` | `demo1234` |
 
 Kata sandi akun ini diketahui semua orang, jadi toko contohnya dilindungi:
-- Nama toko, nomor WhatsApp, dan rekeningnya tidak bisa diubah.
+- Nama toko, nomor WhatsApp, rekening, dan kata sandinya tidak bisa diubah.
 - Di hosting, isi toko contoh (produk, bahan, PO, dan pesanan) kembali seperti semula setiap pukul 03.00 WIB. Toko lain tidak disentuh. Kodenya ada di `restoreDemoData` (`src/db/seed.ts`), dengan test di `tests/online.test.ts`.
 
 ### Tips Uji Cepat

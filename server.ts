@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { getDb } from './src/db/connection.ts';
+import { getDb, isStoragePermanent } from './src/db/connection.ts';
 import { seedDatabase } from './src/db/seed.ts';
 import { hasPersistentSecret } from './src/server/auth.ts';
 import { createApiRouter } from './src/server/routes.ts';
@@ -61,6 +61,9 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`TAKAR berjalan di http://localhost:${PORT}`);
+    if (isStoragePermanent() === false) {
+      console.warn('DATA AKAN HILANG saat web diperbarui: pasang volume Railway dengan mount path /data.');
+    }
     if (!hasPersistentSecret()) {
       console.warn('SESSION_SECRET belum diatur di .env: semua pengguna harus login ulang setiap server dinyalakan ulang.');
     }

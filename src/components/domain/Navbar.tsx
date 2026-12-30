@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
+import { Bell, KeyRound, LogOut, Menu, ShoppingBag, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { formatDateTimeWIB } from '../../lib/utils';
@@ -145,6 +145,16 @@ export function Navbar() {
               >
                 {user.name}
               </Link>
+              {!user.isTrial && (
+                <Link
+                  to="/akun"
+                  aria-label="Ganti kata sandi"
+                  title="Ganti kata sandi"
+                  className="w-9 h-9 rounded-full border border-stone-300 bg-white flex items-center justify-center text-stone-600 hover:text-stone-950 hover:bg-stone-50"
+                >
+                  <KeyRound className="w-4 h-4" />
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={handleLogout}
@@ -208,6 +218,15 @@ export function Navbar() {
               className="block py-2 text-sm font-semibold text-primary"
             >
               Dashboard UMKM
+            </Link>
+          )}
+          {user && !user.isTrial && (
+            <Link
+              to="/akun"
+              onClick={() => setMobileOpen(false)}
+              className="block py-2 text-sm font-medium text-stone-800"
+            >
+              Ganti Kata Sandi
             </Link>
           )}
           <div className="pt-2 border-t border-stone-100">

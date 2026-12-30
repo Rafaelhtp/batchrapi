@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('buyer', 'admin')),
   phone TEXT NOT NULL DEFAULT '',
+  password_changed_at TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -243,6 +244,7 @@ export function migrateDatabase(db: DB) {
     addColumn('batches', 'dp_deadline_hours', 'INTEGER NOT NULL DEFAULT 24 CHECK (dp_deadline_hours > 0)');
     addColumn('batches', 'closed_by_quota', 'INTEGER NOT NULL DEFAULT 0 CHECK (closed_by_quota IN (0, 1))');
     addColumn('orders', 'payment_due_at', 'TEXT');
+    addColumn('users', 'password_changed_at', 'TEXT');
     // Pesanan WhatsApp: buyer_id berisi akun penjual yang mencatat, data pembeli ada di customer_*.
     addColumn('orders', 'source', "TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'whatsapp'))");
     addColumn('orders', 'customer_name', 'TEXT');
@@ -262,8 +264,20 @@ export function migrateDatabase(db: DB) {
   }).immediate();
 }
 
+const databasePath = () => process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'takar.db');
+
+/**
+ * Di Railway hanya folder volume yang bertahan saat aplikasi diperbarui; database di luar folder itu hilang.
+ * `null` jika tidak berjalan di Railway, karena tidak ada cara untuk mengetahuinya.
+ */
+export function isStoragePermanent(): boolean | null {
+  if (!process.env.RAILWAY_PROJECT_ID) return null;
+  const mount = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+  return Boolean(mount) && !path.relative(mount!, databasePath()).startsWith('..');
+}
+
 export function createDatabase(dbPath?: string): DB {
-  const target = dbPath ?? process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data', 'takar.db');
+  const target = dbPath ?? databasePath();
   if (target !== ':memory:') {
     const dir = path.dirname(target);
     if (!fs.existsSync(dir)) {

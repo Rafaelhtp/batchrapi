@@ -14,6 +14,7 @@ import {
   createWhatsAppOrder,
   expireUnpaidOrders,
   generateShoppingList,
+  generateUniqueOrderCode,
   recordPayment,
   submitPayment,
   verifyPayment,
@@ -120,6 +121,14 @@ describe('Pesanan WhatsApp', () => {
   it('bisa langsung lunas saat dicatat; pesanan aplikasi tidak bisa dicatat manual', () => {
     expect(waOrder({ received: 'full' })).toMatchObject({ status: 'paid', paidAmount: 50000 });
     expect(() => recordPayment(db, sariId, appOrder().orderId, 'dp')).toThrow(/Verifikasi Pembayaran/);
+  });
+});
+
+describe('Nomor pesanan', () => {
+  it('memakai tanggal WIB, jadi pesanan dini hari tidak tertulis tanggal kemarin', () => {
+    // 7 Januari pukul 00.30 dan 23.30 WIB
+    expect(generateUniqueOrderCode(db, new Date('2027-01-06T17:30:00Z'))).toMatch(/^PO-20270107-/);
+    expect(generateUniqueOrderCode(db, new Date('2027-01-07T16:30:00Z'))).toMatch(/^PO-20270107-/);
   });
 });
 

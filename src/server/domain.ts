@@ -3,6 +3,7 @@ import type { DB } from '../db/connection.ts';
 import { convertQty } from '../lib/profit.ts';
 import type { StoreSetup } from '../lib/setup.ts';
 import type { ShoppingListGap } from '../lib/types.ts';
+import { toLocalDateTimeInputValue } from '../lib/utils.ts';
 
 export class DomainError extends Error {
   public readonly statusCode: number;
@@ -27,10 +28,7 @@ export function calculateDpAmount(totalAmount: number, dpPercentage: number): nu
 }
 
 export function generateUniqueOrderCode(db: DB, now: Date = new Date()): string {
-  const y = now.getUTCFullYear();
-  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(now.getUTCDate()).padStart(2, '0');
-  const datePart = `${y}${m}${d}`;
+  const datePart = toLocalDateTimeInputValue(now.toISOString()).slice(0, 10).replaceAll('-', '');
 
   for (let attempt = 0; attempt < 25; attempt++) {
     const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();

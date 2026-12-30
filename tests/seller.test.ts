@@ -132,6 +132,37 @@ describe('Penjual baru', () => {
   });
 });
 
+describe('Jadwal PO baru', () => {
+  const open = async (over: Record<string, unknown>) => {
+    const sari = await login('sari@takar.test');
+    const { id } = (await call('POST', '/admin/products', sari, product())).body;
+    return call('POST', '/admin/batches', sari, { ...batch(id), pickupStart: at(64), pickupEnd: at(68), pickupSlots: [slot(64, 66)], ...over });
+  };
+  // Dihitung dari satu waktu yang sama, supaya jam ambil dan waktu pengambilannya tidak selisih beberapa milidetik.
+  const now = Date.now();
+  const at = (h: number) => new Date(now + h * HOUR).toISOString();
+  const slot = (from: number, to: number) => ({ startTime: at(from), endTime: at(to), capacity: 10 });
+
+  it('ditolak jika waktu tutupnya sudah lewat, karena PO itu tidak akan pernah bisa dipesan', async () => {
+    const res = await open({ openAt: inHours(-48), closeAt: inHours(-1) });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('sudah lewat');
+  });
+
+  it('ditolak jika ada jam ambil yang terbalik atau di luar waktu pengambilan, dan menyebut jam yang mana', async () => {
+    const reversed = await open({ pickupSlots: [slot(64, 66), slot(67, 66)] });
+    expect(reversed.status).toBe(400);
+    expect(reversed.body.error).toContain('Jam ambil ke-2');
+
+    for (const wrong of [slot(50, 65), slot(66, 70)]) {
+      const outside = await open({ pickupSlots: [wrong] });
+      expect(outside.status).toBe(400);
+      expect(outside.body.error).toContain('Jam ambil ke-1');
+    }
+    expect((await open({ pickupSlots: [slot(64, 66), slot(66, 68)] })).status).toBe(201);
+  });
+});
+
 describe('Pembatalan oleh penjual', () => {
   const placeOrder = async (andi: string) => {
     const { batches } = (await call('GET', '/batches?status=open')).body;

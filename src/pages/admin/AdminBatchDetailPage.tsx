@@ -71,11 +71,25 @@ function getStatusConfirm(from: BatchStatus, to: BatchStatus): { title: string; 
   }
   return {
     title: 'Tandai PO selesai?',
-    detail: `Pastikan semua pesanan sudah diambil dan pembayarannya lunas.${
+    detail: `Labanya dikunci dan tidak berubah lagi walau harga bahan naik.${
       stockTaken ? '' : ' Stok bahan dikurangi sesuai resep.'
-    } Setelah selesai, labanya dikunci dan tidak berubah walau harga bahan naik.`,
+    }`,
     action: 'Ya, Selesai',
   };
+}
+
+/** Pesanan yang belum beres saat PO hendak diselesaikan, atau null jika semuanya sudah lunas dan diambil. */
+function describeUnfinished(orders: BatchOrderRow[]): string | null {
+  const active = orders.filter((o) => o.status !== 'cancelled');
+  const unpaid = active.filter((o) => o.paid_amount < o.total_amount);
+  const debt = unpaid.reduce((sum, o) => sum + o.total_amount - o.paid_amount, 0);
+  const waiting = active.filter((o) => o.status !== 'picked_up').length;
+  if (waiting === 0 && unpaid.length === 0) return null;
+  const parts = [
+    unpaid.length > 0 && `${unpaid.length} pesanan belum lunas (sisa ${formatRupiah(debt)})`,
+    waiting > 0 && `${waiting} pesanan belum diambil`,
+  ].filter(Boolean);
+  return `Masih ada ${parts.join(' dan ')}.`;
 }
 
 export function AdminBatchDetailPage() {
@@ -210,6 +224,7 @@ export function AdminBatchDetailPage() {
   }
 
   const statusConfirm = pendingStatus && getStatusConfirm(batch.status, pendingStatus);
+  const unfinished = pendingStatus === 'done' ? describeUnfinished(orders) : null;
   const canGenerateBoM = batch.status === 'closed' || batch.status === 'production';
 
   return (
@@ -357,6 +372,9 @@ export function AdminBatchDetailPage() {
         title={statusConfirm?.title ?? ''}
       >
         <p className="text-sm text-stone-700">{statusConfirm?.detail}</p>
+        {unfinished && (
+          <p className="mt-3 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">{unfinished}</p>
+        )}
         <div className="flex justify-end gap-2 pt-5">
           <Button variant="outline" onClick={() => setPendingStatus(null)}>
             Batal
@@ -367,7 +385,7 @@ export function AdminBatchDetailPage() {
               setPendingStatus(null);
             }}
           >
-            {statusConfirm?.action}
+            {unfinished ? 'Tetap Selesaikan' : statusConfirm?.action}
           </Button>
         </div>
       </Dialog>

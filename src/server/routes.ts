@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { Router, type NextFunction, type Response } from 'express';
 import type { ZodError } from 'zod';
-import type { DB } from '../db/connection.ts';
+import { isStoragePermanent, type DB } from '../db/connection.ts';
 import { refreshDemoDates, restoreDemoData } from '../db/seed.ts';
 import {
   createAuthMiddleware,
@@ -46,6 +46,7 @@ import {
   updateBatch,
 } from './domain.ts';
 import {
+  changePasswordSchema,
   checkoutSchema,
   createBatchSchema,
   ingredientSchema,
@@ -188,6 +189,7 @@ export function createApiRouter(db: DB, uploadsDir: string, options: { restoreDe
         status: row.ok === 1 ? 'ok' : 'degraded',
         database: 'connected',
         engine: 'sqlite-wal',
+        permanentStorage: isStoragePermanent(),
         version: '1.0.0',
         counts,
         timestamp: new Date().toISOString(),
@@ -288,6 +290,44 @@ export function createApiRouter(db: DB, uploadsDir: string, options: { restoreDe
       const user = loadUserById(db, row.id)!;
       startSession(req, res, user);
       res.json({ user });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  router.post('/auth/password', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.authUser!;
+    // Dapur coba tidak punya kata sandi, dan kata sandi akun contoh dipakai semua pengunjung.
+    if (user.isTrial || isDemoAccount(user.email)) {
+      res.status(403).json({ error: 'Kata sandi akun contoh tidak bisa diganti.' });
+      return;
+    }
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendZodError(res, parsed.error);
+      return;
+    }
+    const attemptKey = `${visitorAddress(req)}|${user.email}`;
+    const waitMs = failedLogins.waitMs(attemptKey);
+    if (waitMs > 0) {
+      sendTooMany(res, waitMs, 'Terlalu banyak kata sandi yang salah.');
+      return;
+    }
+    try {
+      const currentHash = db.prepare('SELECT password_hash FROM users WHERE id = ?').pluck().get(user.id) as string;
+      if (!verifyPassword(parsed.data.currentPassword, currentHash)) {
+        failedLogins.record(attemptKey);
+        res.status(400).json({ error: 'Kata sandi sekarang salah.' });
+        return;
+      }
+      failedLogins.clear(attemptKey);
+      db.prepare('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?').run(
+        hashPassword(parsed.data.newPassword),
+        new Date().toISOString(),
+        user.id,
+      );
+      startSession(req, res, user);
+      res.json({ ok: true });
     } catch (err) {
       handleError(res, err);
     }
@@ -1310,6 +1350,21 @@ export function createApiRouter(db: DB, uploadsDir: string, options: { restoreDe
     if (Date.parse(d.pickupEnd) <= Date.parse(d.pickupStart)) {
       res.status(400).json({ error: 'Waktu selesai pengambilan harus setelah waktu mulainya.' });
       return;
+    }
+    if (Date.parse(d.closeAt) <= Date.now()) {
+      res.status(400).json({ error: 'Waktu tutup PO sudah lewat, jadi tidak ada yang bisa memesan. Pilih waktu yang akan datang.' });
+      return;
+    }
+    for (const [i, slot] of d.pickupSlots.entries()) {
+      const [start, end] = [Date.parse(slot.startTime), Date.parse(slot.endTime)];
+      if (end <= start) {
+        res.status(400).json({ error: `Jam ambil ke-${i + 1} terbalik: jam selesainya harus setelah jam mulainya.` });
+        return;
+      }
+      if (start < Date.parse(d.pickupStart) || end > Date.parse(d.pickupEnd)) {
+        res.status(400).json({ error: `Jam ambil ke-${i + 1} berada di luar waktu pengambilan PO.` });
+        return;
+      }
     }
 
     try {
