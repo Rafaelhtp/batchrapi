@@ -248,7 +248,7 @@ export function AdminProductsPage() {
         </div>
       ) : products.length === 0 ? (
         <EmptyState
-          title="Belum ada produk di katalog"
+          title="Belum ada produk"
           description="Buat produk kuliner pertama Anda beserta resep atau perkiraan modalnya."
           action={<Button onClick={openCreate}>Tambah Produk Pertama</Button>}
         />

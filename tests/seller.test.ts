@@ -4,7 +4,7 @@ import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import path from 'path';
 import express from 'express';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabase, migrateDatabase, type DB } from '../src/db/connection.ts';
 import { seedDatabase } from '../src/db/seed.ts';
 import { nextSetupStep } from '../src/lib/setup.ts';
@@ -183,5 +183,123 @@ describe('Pembatalan oleh penjual', () => {
     recordPayment(db, rinaId, orderId, 'dp');
     expect((await call('PATCH', `/admin/orders/${orderId}/status`, rina, { status: 'cancelled' })).status).toBe(200);
     expect(await cancelNotice(rina)).toBeUndefined();
+  });
+});
+
+describe('Ringkasan penjual', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('"hari ini" dihitung menurut WIB, bukan UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 30 Desember pukul 08.00 WIB; di UTC baru pukul 01.00.
+    vi.setSystemTime(new Date('2026-12-30T01:00:00Z'));
+    seedDatabase(db, { forceReset: true });
+    const rina = await login('rina@takar.test');
+    const today = async () => (await call('GET', '/admin/dashboard', rina)).body.summary.orders_today;
+    const orders = db
+      .prepare(
+        `SELECT o.id FROM orders o JOIN batches b ON b.id = o.batch_id JOIN stores s ON s.id = b.store_id
+         WHERE s.slug = 'dimsum-mbak-rina' ORDER BY o.id LIMIT 2`,
+      )
+      .all() as Array<{ id: number }>;
+    expect(await today()).toBe(0);
+
+    const setCreated = db.prepare('UPDATE orders SET created_at = ? WHERE id = ?');
+    setCreated.run('2026-12-29T23:30:00.000Z', orders[0].id); // 30 Desember 06.30 WIB
+    setCreated.run('2026-12-29T16:59:00.000Z', orders[1].id); // 29 Desember 23.59 WIB
+    expect(await today()).toBe(1);
+  });
+});
+
+describe('Mengubah PO', () => {
+  const openBatch = async (cookie: string) => {
+    const { batches } = (await call('GET', '/admin/batches', cookie)).body;
+    const id = batches.find((b: { status: string }) => b.status === 'open').id as number;
+    const detail = async () => (await call('GET', `/admin/batches/${id}`, cookie)).body;
+    const { batch: po, products } = await detail();
+    const form = {
+      name: po.name,
+      closeAt: po.close_at,
+      maxQuota: po.max_quota,
+      dpPercentage: po.dp_percentage,
+      notes: po.notes,
+      products: products.map((p: { id: number; quota: number }) => ({ batchProductId: p.id, quota: p.quota })),
+    };
+    const save = (over = {}, as = cookie) => call('PUT', `/admin/batches/${id}`, as, { ...form, ...over });
+    return { id, po, products, form, detail, save };
+  };
+
+  it('nama, waktu tutup, dan kuota bisa diperbaiki tanpa mengubah pesanan yang sudah masuk', async () => {
+    const rina = await login('rina@takar.test');
+    const { po, products, form, detail, save } = await openBatch(rina);
+    const closeAt = new Date(Date.parse(po.close_at) + HOUR).toISOString();
+    const quotas = form.products.map((p: { batchProductId: number; quota: number }) => ({ ...p, quota: p.quota + 5 }));
+    expect((await save({ name: 'PO Dimsum Akhir Tahun', closeAt, maxQuota: 50, products: quotas })).status).toBe(200);
+
+    const after = await detail();
+    expect(after.batch).toMatchObject({ name: 'PO Dimsum Akhir Tahun', close_at: closeAt, max_quota: 50, booked_quota: po.booked_quota });
+    expect(after.products.map((p: { quota: number }) => p.quota)).toEqual(products.map((p: { quota: number }) => p.quota + 5));
+  });
+
+  it('PO yang terlanjur tertutup karena salah jam bisa dibuka lagi setelah waktu tutupnya diperbaiki', async () => {
+    const rina = await login('rina@takar.test');
+    const { id, detail, save } = await openBatch(rina);
+    db.prepare('UPDATE batches SET close_at = ? WHERE id = ?').run(inHours(-1), id);
+    const reopen = () => call('PATCH', `/admin/batches/${id}/status`, rina, { status: 'open' });
+    const refused = await reopen();
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('Ubah PO');
+
+    // Nama tetap bisa diubah walau waktu tutupnya sudah lewat.
+    const { close_at: past } = (await detail()).batch;
+    expect((await save({ closeAt: past, name: 'Nama baru' })).status).toBe(200);
+    expect((await save({ closeAt: inHours(5) })).status).toBe(200);
+    expect((await reopen()).status).toBe(200);
+  });
+
+  it('menolak isian yang merugikan pembeli yang sudah memesan', async () => {
+    const rina = await login('rina@takar.test');
+    const { po, products, form, detail, save } = await openBatch(rina);
+    const before = await detail();
+    const cases: Array<[object, string]> = [
+      [{ maxQuota: po.booked_quota - 1 }, 'sudah dipesan'],
+      [
+        { products: form.products.map((p: object, i: number) => (i === 0 ? { ...p, quota: products[0].booked_qty - 1 } : p)) },
+        products[0].name,
+      ],
+      [{ closeAt: inHours(-2) }, 'sudah lewat'],
+      [{ closeAt: new Date(Date.parse(po.pickup_start) + HOUR).toISOString() }, 'jam ambil'],
+    ];
+    for (const [over, message] of cases) {
+      const res = await save(over);
+      expect(res.status, message).toBe(400);
+      expect(res.body.error).toContain(message);
+    }
+    expect((await save({}, await login('sari@takar.test'))).status).toBe(404);
+    expect(await detail()).toEqual(before);
+  });
+
+  it('kuota yang disamakan dengan jumlah terpesan langsung menutup PO, seperti saat kuotanya habis dipesan', async () => {
+    const rina = await login('rina@takar.test');
+    const { po, detail, save } = await openBatch(rina);
+    expect((await save({ maxQuota: po.booked_quota })).status).toBe(200);
+    expect((await detail()).batch).toMatchObject({ status: 'closed', closed_by_quota: 1 });
+  });
+
+  it('PO yang sudah diproduksi tidak bisa diubah lagi', async () => {
+    const rina = await login('rina@takar.test');
+    const { id, save } = await openBatch(rina);
+    await call('PATCH', `/admin/batches/${id}/status`, rina, { status: 'production' });
+    expect((await save()).status).toBe(409);
+  });
+});
+
+describe('Alamat API yang salah', () => {
+  it('dijawab 404 dalam JSON, bukan halaman web', async () => {
+    const res = await call('GET', '/tidak-ada');
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBeTruthy();
   });
 });

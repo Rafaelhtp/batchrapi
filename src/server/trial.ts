@@ -4,6 +4,7 @@ import { SEED_IMAGES } from '../db/seed.ts';
 import type { TrialStatus } from '../lib/trial.ts';
 import { getBatchBreakEven } from './breakEven.ts';
 import { atomicCheckout, createWhatsAppOrder, DomainError, submitPayment } from './domain.ts';
+import { sampleProofUrl, SHORT_SUFFIX } from './sampleProof.ts';
 
 /**
  * Mode coba: setiap pengunjung mendapat dapur contoh miliknya sendiri, lalu menjalankan alur PO
@@ -40,8 +41,6 @@ const SAMPLE_ORDERS: SampleOrder[] = [
   // Bukti transfernya sengaja kurang, supaya pemeriksaan pembayaran benar-benar perlu dilakukan.
   { key: 'dewi', via: 'app', buyer: 'dewi', mode: 'dp', qty: [0, 3], short: true },
 ];
-const SHORT_SUFFIX = ':kurang';
-const SHORT_BY = 50000;
 
 const emailOf = (key: string, token: string) => `${key}-${token}@${TRIAL_DOMAIN}`;
 
@@ -238,10 +237,8 @@ export function addSampleOrders(db: DB, storeId: number): { batchId: number; cre
       } else {
         const buyer = db.prepare('SELECT id FROM users WHERE email = ?').get(emailOf(sample.buyer, token)) as { id: number };
         const order = atomicCheckout(db, buyer.id, { ...base, paymentMode: sample.mode });
-        submitPayment(db, buyer.id, order.orderId, {
-          type: sample.mode === 'dp' ? 'dp' : 'settlement',
-          proofUrl: `/api/trial/proofs/${order.orderId}`,
-        });
+        const type = sample.mode === 'dp' ? 'dp' : 'settlement';
+        submitPayment(db, buyer.id, order.orderId, { type, proofUrl: sampleProofUrl(order.orderId, type) });
       }
       created += 1;
     }
@@ -313,48 +310,4 @@ export function countOrdersPaidAfter(db: DB, batchId: number, since: string): nu
     )
     .get(batchId, since) as { cnt: number };
   return row.cnt;
-}
-
-const escapeXml = (value: string) =>
-  value.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const rupiah = (value: number) => `Rp ${value.toLocaleString('id-ID')}`;
-
-/** Gambar bukti transfer untuk pesanan contoh; null jika pesanannya bukan milik toko coba ini. */
-export function renderSampleProof(db: DB, storeId: number, orderId: number): string | null {
-  const row = db
-    .prepare(
-      `SELECT o.code, o.idempotency_key as key, p.amount, p.created_at, u.name
-       FROM orders o
-       JOIN payments p ON p.order_id = o.id
-       JOIN users u ON u.id = o.buyer_id
-       JOIN batches b ON b.id = o.batch_id
-       WHERE o.id = ? AND b.store_id = ? AND o.idempotency_key LIKE 'coba:%'
-       ORDER BY p.id LIMIT 1`,
-    )
-    .get(orderId, storeId) as { code: string; key: string; amount: number; created_at: string; name: string } | undefined;
-  if (!row) return null;
-
-  const transferred = row.key.endsWith(SHORT_SUFFIX) ? Math.max(1000, row.amount - SHORT_BY) : row.amount;
-  const time = new Date(row.created_at).toLocaleString('id-ID', {
-    timeZone: 'Asia/Jakarta',
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-  const line = (y: number, label: string, value: string) =>
-    `<text x="32" y="${y}" fill="#6b7280" font-size="15">${label}</text>` +
-    `<text x="368" y="${y}" fill="#10201a" font-size="15" font-weight="600" text-anchor="end">${escapeXml(value)}</text>`;
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400" font-family="Arial, Helvetica, sans-serif">
-<rect width="400" height="400" fill="#ffffff"/>
-<rect width="400" height="64" fill="#1f6b3a"/>
-<text x="32" y="40" fill="#ffffff" font-size="19" font-weight="700">Transfer Berhasil</text>
-<text x="368" y="40" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">CONTOH</text>
-<text x="200" y="116" fill="#6b7280" font-size="15" text-anchor="middle">Nominal transfer</text>
-<text x="200" y="164" fill="#10201a" font-size="40" font-weight="700" text-anchor="middle">${rupiah(transferred)}</text>
-<line x1="32" y1="200" x2="368" y2="200" stroke="#e3e5d8"/>
-${line(238, 'Pengirim', row.name)}
-${line(272, 'Penerima', 'Dapur Coba')}
-${line(306, 'Berita', row.code)}
-${line(340, 'Waktu', time)}
-</svg>`;
 }

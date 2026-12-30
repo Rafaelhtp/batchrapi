@@ -29,7 +29,7 @@ export function PickupCodeModal({
     try {
       await navigator.clipboard.writeText(pickupCode);
       setCopied(true);
-      toast.success('Kode pickup disalin ke clipboard.');
+      toast.success('Kode ambil disalin.');
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error('Tidak dapat menyalin kode secara otomatis.');
@@ -39,7 +39,7 @@ export function PickupCodeModal({
   const waHref = storeWhatsapp
     ? buildWhatsAppLink(
         storeWhatsapp,
-        `Halo ${storeName}, saya ingin konfirmasi pengambilan pesanan ${orderCode} dengan kode pickup *${pickupCode}* pada jadwal ${formatDateWIB(slotStart)} (${formatTimeWIB(slotStart)} - ${formatTimeWIB(slotEnd)}).`,
+        `Halo ${storeName}, saya ingin konfirmasi pengambilan pesanan ${orderCode} dengan kode ambil *${pickupCode}* pada jadwal ${formatDateWIB(slotStart)} (${formatTimeWIB(slotStart)} - ${formatTimeWIB(slotEnd)}).`,
       )
     : null;
 
@@ -47,8 +47,8 @@ export function PickupCodeModal({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Kode Pengambilan (Pickup Code)"
-      description={`Tunjukkan kode ini kepada admin ${storeName} saat mengambil pesanan.`}
+      title="Kode Ambil"
+      description={`Tunjukkan kode ini kepada ${storeName} saat mengambil pesanan.`}
       maxWidth="max-w-md"
     >
       <div className="space-y-5">
@@ -66,7 +66,7 @@ export function PickupCodeModal({
         <div className="flex flex-col sm:flex-row gap-2.5">
           <Button variant="primary" className="flex-1" onClick={handleCopy}>
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            {copied ? 'Tersalin' : 'Salin Kode Pickup'}
+            {copied ? 'Tersalin' : 'Salin Kode Ambil'}
           </Button>
           {waHref && (
             <a

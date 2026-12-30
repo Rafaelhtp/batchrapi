@@ -9,8 +9,8 @@ import { HERO_IMAGE_URL } from '../lib/utils';
 import { Button, Input, Label } from '../components/ui/primitives';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin: Dapur Bu Sari (Bandung)', email: 'sari@takar.test', role: 'admin' },
-  { label: 'Admin: Dimsum Mbak Rina (Jakarta)', email: 'rina@takar.test', role: 'admin' },
+  { label: 'Penjual: Dapur Bu Sari (Bandung)', email: 'sari@takar.test', role: 'admin' },
+  { label: 'Penjual: Dimsum Mbak Rina (Jakarta)', email: 'rina@takar.test', role: 'admin' },
   { label: 'Pembeli: Andi Pratama', email: 'andi@pembeli.id', role: 'buyer' },
   { label: 'Pembeli: Nadia Kusuma', email: 'nadia@pembeli.id', role: 'buyer' },
 ];
@@ -145,7 +145,7 @@ export function LoginPage() {
         <div>
           <div className="text-xs font-bold text-stone-900">Akses Cepat Akun Demo</div>
           <p className="text-xs text-stone-500 mt-0.5">
-            Klik salah satu akun di bawah untuk langsung mencoba alur Pembeli atau Admin UMKM (sandi: <code className="font-mono">demo1234</code>).
+            Klik salah satu akun di bawah untuk langsung mencoba sebagai pembeli atau penjual (sandi: <code className="font-mono">demo1234</code>).
           </p>
         </div>
         <div className="grid grid-cols-1 gap-2">
@@ -249,7 +249,7 @@ export function RegisterPage() {
             >
               <div className="text-sm font-bold text-stone-900">Pembeli</div>
               <div className="text-xs text-stone-500 mt-0.5">
-                Pesan Open PO, upload bukti bayar &amp; ambil pesanan.
+                Pesan Open PO, unggah bukti bayar &amp; ambil pesanan.
               </div>
             </button>
             <button

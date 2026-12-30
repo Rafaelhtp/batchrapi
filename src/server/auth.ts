@@ -195,7 +195,7 @@ export function createAuthMiddleware(db: DB) {
   const requireAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
     requireAuth(req, res, () => {
       if (!req.authUser || req.authUser.role !== 'admin') {
-        res.status(403).json({ error: 'Akses ditolak. Khusus akun Admin UMKM.' });
+        res.status(403).json({ error: 'Akses ditolak. Halaman ini khusus akun Pemilik UMKM.' });
         return;
       }
       next();

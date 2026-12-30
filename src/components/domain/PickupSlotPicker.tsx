@@ -16,7 +16,7 @@ export function PickupSlotPicker({
   if (slots.length === 0) {
     return (
       <p className="text-sm text-stone-500 py-3">
-        Belum ada slot pengambilan yang dijadwalkan untuk batch ini.
+        Belum ada jam ambil untuk PO ini.
       </p>
     );
   }
@@ -62,7 +62,7 @@ export function PickupSlotPicker({
                 <span className="font-semibold text-red-600">Penuh ({slot.booked_count}/{slot.capacity})</span>
               ) : (
                 <span className="text-stone-600">
-                  Tersisa <strong className="text-stone-900">{remaining}</strong> dari {slot.capacity} slot
+                  Tersisa <strong className="text-stone-900">{remaining}</strong> dari {slot.capacity} tempat
                 </span>
               )}
             </div>

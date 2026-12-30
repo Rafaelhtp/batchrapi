@@ -29,7 +29,7 @@ const FAQ = {
     items: [
       {
         q: 'Apakah pesanan WhatsApp ikut memotong kuota?',
-        a: 'Ya. Anda memasukkannya dari halaman PO, lalu kuota dan slot jamnya berkurang seperti pesanan biasa.',
+        a: 'Ya. Anda memasukkannya dari halaman PO, lalu kuota dan jam ambilnya berkurang seperti pesanan biasa.',
       },
       {
         q: 'Siapa yang menentukan batas DP?',

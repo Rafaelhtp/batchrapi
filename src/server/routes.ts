@@ -17,12 +17,12 @@ import {
 import { unitCostFromPack } from '../lib/profit.ts';
 import { getBatchBreakEven } from './breakEven.ts';
 import { AttemptLimiter } from './rateLimit.ts';
+import { renderSampleProof } from './sampleProof.ts';
 import {
   addSampleOrders,
   countOrdersPaidAfter,
   getTrialStatus,
   isTrialStore,
-  renderSampleProof,
   startTrial,
 } from './trial.ts';
 import {
@@ -40,6 +40,8 @@ import {
   submitPayment,
   verifyPayment,
   verifyPickupCode,
+  startOfTodayWib,
+  updateBatch,
 } from './domain.ts';
 import {
   checkoutSchema,
@@ -76,7 +78,7 @@ function slugify(value: string): string {
 function sendZodError(res: Response, error: ZodError) {
   const first = error.issues[0];
   res.status(400).json({
-    error: first ? first.message : 'Input tidak valid.',
+    error: first ? first.message : 'Isian tidak valid.',
     issues: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
   });
 }
@@ -332,8 +334,9 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     }
   });
 
-  router.get('/trial/proofs/:orderId', requireTrial, (req: AuthedRequest, res) => {
-    const svg = renderSampleProof(db, req.authUser!.storeId!, Number(req.params.orderId));
+  // Bukti transfer untuk pesanan contoh digambar saat dibuka, supaya tanggal dan nominalnya selalu cocok.
+  router.get('/sample-proofs/:orderId/:type', requireAuth, (req: AuthedRequest, res) => {
+    const svg = renderSampleProof(db, req.authUser!, Number(req.params.orderId), req.params.type);
     if (!svg) {
       res.status(404).json({ error: 'Bukti transfer tidak ditemukan.' });
       return;
@@ -510,7 +513,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   router.get('/batches/:id', (req, res) => {
     const batchId = Number(req.params.id);
     if (!Number.isInteger(batchId) || batchId <= 0) {
-      res.status(400).json({ error: 'ID batch tidak valid.' });
+      res.status(400).json({ error: 'Alamat PO tidak valid.' });
       return;
     }
 
@@ -796,19 +799,17 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     }
 
     try {
-      const todayPrefix = new Date().toISOString().slice(0, 10);
-
       const summary = db
         .prepare(
           `SELECT
-            (SELECT COUNT(*) FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.store_id = ? AND o.created_at LIKE ? || '%' AND o.status != 'cancelled') as orders_today,
+            (SELECT COUNT(*) FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.store_id = ? AND o.created_at >= ? AND o.status != 'cancelled') as orders_today,
             (SELECT COALESCE(SUM(o.paid_amount), 0) FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.store_id = ? AND o.status != 'cancelled') as total_revenue,
             (SELECT COALESCE(SUM(booked_quota), 0) FROM batches WHERE store_id = ? AND status IN ('open', 'closed', 'production')) as quota_used,
             (SELECT COALESCE(SUM(max_quota), 0) FROM batches WHERE store_id = ? AND status IN ('open', 'closed', 'production')) as quota_total,
             (SELECT COUNT(*) FROM payments p JOIN orders o ON o.id = p.order_id JOIN batches b ON b.id = o.batch_id WHERE b.store_id = ? AND p.status = 'pending') as pending_payments,
             (SELECT COUNT(*) FROM shopping_lists sl JOIN batches b ON b.id = sl.batch_id WHERE b.store_id = ?) as shopping_lists_count`,
         )
-        .get(storeId, todayPrefix, storeId, storeId, storeId, storeId, storeId);
+        .get(storeId, startOfTodayWib(), storeId, storeId, storeId, storeId, storeId);
 
       const activeShoppingList = db
         .prepare(
@@ -1254,8 +1255,12 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       res.status(400).json({ error: 'Waktu tutup PO harus setelah waktu buka PO.' });
       return;
     }
+    if (Date.parse(d.closeAt) > Date.parse(d.pickupStart)) {
+      res.status(400).json({ error: 'PO harus ditutup sebelum jam ambil dimulai.' });
+      return;
+    }
     if (Date.parse(d.pickupEnd) <= Date.parse(d.pickupStart)) {
-      res.status(400).json({ error: 'Waktu selesai pickup harus setelah waktu mulai pickup.' });
+      res.status(400).json({ error: 'Waktu selesai pengambilan harus setelah waktu mulainya.' });
       return;
     }
 
@@ -1388,28 +1393,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       return;
     }
     try {
-      const upd = db
-        .prepare(
-          `UPDATE batches
-           SET name = ?, close_at = ?, pickup_start = ?, pickup_end = ?, max_quota = ?, dp_percentage = ?, notes = ?
-           WHERE id = ? AND store_id = ? AND ? >= booked_quota`,
-        )
-        .run(
-          parsed.data.name,
-          parsed.data.closeAt,
-          parsed.data.pickupStart,
-          parsed.data.pickupEnd,
-          parsed.data.maxQuota,
-          parsed.data.dpPercentage,
-          parsed.data.notes,
-          batchId,
-          req.authUser!.storeId,
-          parsed.data.maxQuota,
-        );
-      if (upd.changes === 0) {
-        res.status(400).json({ error: 'PO tidak ditemukan atau kuota maksimal lebih kecil dari kuota yang sudah terpesan.' });
-        return;
-      }
+      updateBatch(db, req.authUser!.storeId!, batchId, parsed.data);
       res.json({ ok: true });
     } catch (err) {
       handleError(res, err);
@@ -1429,7 +1413,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
           .prepare('SELECT close_at FROM batches WHERE id = ? AND store_id = ?')
           .get(batchId, req.authUser!.storeId) as { close_at: string } | undefined;
         if (batch && Date.parse(batch.close_at) <= Date.now()) {
-          res.status(409).json({ error: 'Waktu tutup PO ini sudah lewat, jadi tidak bisa dibuka lagi. Buat PO baru.' });
+          res.status(409).json({ error: 'Waktu tutup PO ini sudah lewat. Perbaiki dulu lewat tombol Ubah PO, lalu buka lagi.' });
           return;
         }
       }
@@ -1613,7 +1597,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         ).run(
           order.buyer_id,
           `Pesanan ${order.code} siap diambil!`,
-          `Tunjukkan kode pickup ${order.pickup_code} kepada penjual saat pengambilan.`,
+          `Tunjukkan kode ambil ${order.pickup_code} kepada penjual saat pengambilan.`,
           `/orders/${order.id}`,
           new Date().toISOString(),
         );
@@ -1730,6 +1714,10 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     } catch (err) {
       handleError(res, err);
     }
+  });
+
+  router.use((_req, res) => {
+    res.status(404).json({ error: 'Alamat API tidak ditemukan.' });
   });
 
   return router;

@@ -6,7 +6,26 @@
 
 **TAKAR** (Sistem Pengelolaan Usaha Kuliner) adalah aplikasi web *full-stack* untuk UMKM kuliner rumahan (kue basah, dimsum, frozen food, hampers, katering) yang mengelola siklus lengkap **Open PO**:
 
-`Batch Open PO` → `Quota & Slot Locking Atomik` → `Split-Payment (DP → Pelunasan)` → `Kalkulasi Daftar Belanja Bahan Baku (BoM)` → `Checklist & Validasi Kode Pickup`.
+`Simulasi laba` → `Buka PO` → `Terima pesanan (kuota & jam ambil terkunci)` → `DP → pelunasan` → `Daftar belanja otomatis` → `Serah terima dengan kode ambil`.
+
+---
+
+## Anti-Boncos: Tahu Untungnya Sebelum Memasak
+
+Banyak dapur rumahan baru tahu rugi setelah PO selesai. TAKAR menghitungnya **sebelum PO dibuka**, lalu memantaunya selama PO berjalan.
+
+- **Modal per item** dihitung dari resep dan harga beli bahan. Penjual yang belum punya resep bisa mengisi perkiraan modal.
+- **Sebelum PO dibuka**, formulir menampilkan berapa item yang harus terjual supaya balik modal, dan laba jika kuotanya habis. Biaya gas, upah, dan bensin ikut dihitung.
+- **Peringatan muncul** jika harga jual tidak menutup modal, titik balik modal melebihi kuota, atau modalnya belum diisi. PO tetap bisa dibuka setelah penjual mengonfirmasi.
+- **Selama PO berjalan**, halaman PO menunjukkan progres balik modal dari pesanan yang DP-nya sudah diverifikasi. Uang yang sudah diterima dan yang belum lunas ditulis terpisah.
+
+```
+modal per item   = total harga bahan dalam resep / jumlah hasil resep
+margin per item  = harga jual - modal per item
+balik modal      = jumlah item terkecil yang total marginnya >= gas & listrik + upah + biaya lain
+```
+
+Jika PO berisi beberapa produk, komposisinya mengikuti perbandingan kuota tiap produk. Perhitungannya ada di `src/lib/profit.ts` (dipakai bersama oleh formulir dan server) dan `src/server/breakEven.ts`, dengan test di `tests/profit.test.ts`.
 
 ---
 
@@ -14,15 +33,15 @@
 
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + komponen UI bergaya shadcn/ui (`Young Serif` untuk judul, `Source Sans 3` untuk teks dan angka dengan `tabular-nums`, mobile-first hingga `375px`).
 - **Backend**: Express + TypeScript (`server.ts`) dengan validasi **Zod** di seluruh *boundary* API & formulir, autentikasi email/password (`scrypt` + token sesi HMAC-SHA256 dalam cookie `httpOnly`, `SameSite=Lax`, berlaku 7 hari), dan RBAC ketat (`buyer` vs `admin`).
-- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih karena cukup satu berkas tanpa server database terpisah, sehingga murah dijalankan untuk UMKM. Berisi **15 tabel relasional** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* slot pickup.
+- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih karena cukup satu berkas tanpa server database terpisah, sehingga murah dijalankan untuk UMKM. Berisi **15 tabel relasional** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* jam ambil.
 - **Health Check**: `GET /api/health` mengembalikan status koneksi DB, engine, jumlah entitas, dan versi aplikasi.
 
 ---
 
 ## Skema Database Relasional
 
-1. `users` — akun pembeli & admin UMKM
-2. `stores` — profil dapur UMKM, kota, WhatsApp, rekening, persentase DP default
+1. `users` — akun pembeli & penjual (`buyer` dan `admin`)
+2. `stores` — profil dapur UMKM, kota, WhatsApp, rekening, persentase DP bawaan
 3. `products` — katalog menu per toko
 4. `ingredients` — daftar bahan baku, satuan, stok terkini, dan harga satuan (integer Rupiah)
 5. `recipes` — resep dasar 1-to-1 dengan produk (`yield_qty`, `yield_unit`)
@@ -35,7 +54,7 @@
 12. `payments` — buku besar DP & pelunasan (`pending`, `verified`, `rejected`) dengan bukti transfer
 13. `shopping_lists` — snapshot daftar belanja BoM yang auditable
 14. `shopping_list_items` — rincian kebutuhan produksi, stok snapshot, wajib beli, dan estimasi biaya
-15. `notifications` — notifikasi in-app (order baru, verifikasi pembayaran, pengingat batch tutup < 1 jam)
+15. `notifications` — notifikasi in-app (pesanan baru, verifikasi pembayaran, pengingat PO tutup < 1 jam)
 
 ---
 
@@ -56,18 +75,19 @@
           ├─► INSERT orders + order_items (+ opsional payment proof)
           ├─► UPDATE booked_qty, booked_quota, booked_count
           ├─► Jika kuota tersisa == 0 ──► AUTO-SET batch.status = 'closed'
-          └─► COMMIT + Notifikasi Admin UMKM
+          └─► COMMIT + Notifikasi penjual
 ```
 
 ### Pesanan WhatsApp & Batas Waktu DP
 - **Input pesanan WhatsApp**: penjual mencatat nama, nomor, dan pesanan dari halaman **Kelola PO**. Pembeli tidak perlu akun. Pesanan memakai checkout atomik yang sama, jadi kuota dan slotnya ikut terkunci. `orders.buyer_id` berisi akun penjual yang mencatat; data pembeli ada di `customer_name` dan `customer_phone`.
 - **Batas waktu DP**: diatur per PO (`batches.dp_deadline_hours`, default 24 jam). Pesanan yang lewat batas dibatalkan pada permintaan API berikutnya, sebelum data kuota dibaca, lalu kuota produk, PO, dan slotnya dikembalikan.
 - **Tidak ikut dibatalkan**: pesanan dengan bukti transfer yang masih menunggu verifikasi, dan pesanan lama tanpa `payment_due_at`. Jika bukti ditolak, pembeli punya waktu minimal 3 jam (atau sesuai batas PO jika lebih pendek) untuk mengunggah ulang.
+- **Mengubah PO**: selama belum diproduksi, penjual bisa memperbaiki nama, waktu tutup, kuota, dan catatan. Kuota tidak bisa lebih kecil dari yang sudah dipesan. Harga dan jam ambil dikunci karena pembeli memesan berdasarkan keduanya.
 - **PO dibuka lagi** jika tertutup karena kuota habis lalu kuotanya kembali, selama waktu tutup belum lewat dan daftar belanja belum dibuat.
 
 ### Alur BoM Engine (Daftar Belanja Otomatis)
 ```
-[Admin klik "Buat Daftar Belanja" pada Batch berstatus CLOSED]
+[Penjual klik "Buat Daftar Belanja" pada PO berstatus closed]
           │
           ▼
   Ambil semua order aktif (status >= 'dp_paid': dp_paid, paid, ready, picked_up)
@@ -123,8 +143,8 @@ Buka **`/coba`**. Server membuat dapur contoh milik pengunjung itu saja (produk,
 4. **Hitung bahan**: PO ditutup, lalu daftar belanja dihitung dari resep, pesanan yang sudah dibayar, dan stok.
 5. **Lihat laba**: laba bersih PO, dengan uang yang sudah diterima dan yang belum lunas ditulis terpisah.
 
-- Pesanan contoh memakai fungsi checkout dan pembayaran yang sama dengan toko sungguhan (`src/server/trial.ts`), jadi kuota, slot, DP, dan daftar belanjanya nyata.
-- Toko coba ditandai `stores.is_trial`, tidak tampil di katalog publik, dan dihapus setelah 7 hari atau saat jumlahnya melewati 200.
+- Pesanan contoh memakai fungsi checkout dan pembayaran yang sama dengan toko sungguhan (`src/server/trial.ts`), jadi kuota, jam ambil, DP, dan daftar belanjanya nyata.
+- Toko coba ditandai `stores.is_trial`, tidak tampil di beranda, dan dihapus setelah 7 hari atau saat jumlahnya melewati 200.
 
 ---
 
@@ -134,13 +154,14 @@ Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login c
 
 | Peran | Nama / Toko | Email | Kata Sandi |
 | :--- | :--- | :--- | :--- |
-| **Admin UMKM (Bandung)** | Dapur Bu Sari | `sari@takar.test` | `demo1234` |
-| **Admin UMKM (Jakarta)** | Dimsum Mbak Rina | `rina@takar.test` | `demo1234` |
+| **Penjual (Bandung)** | Dapur Bu Sari | `sari@takar.test` | `demo1234` |
+| **Penjual (Jakarta)** | Dimsum Mbak Rina | `rina@takar.test` | `demo1234` |
 | **Pembeli 1** | Andi Pratama | `andi@pembeli.id` | `demo1234` |
 | **Pembeli 2** | Nadia Kusuma | `nadia@pembeli.id` | `demo1234` |
 
 ### Tips Uji Cepat
-- **Cek BoM Daftar Belanja**: Masuk sebagai `sari@takar.test` → **Jadwal PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
+- **Cek Anti-Boncos**: Masuk sebagai `sari@takar.test` → **Jadwal PO** → *Open PO Akhir Pekan #14* (sudah melewati balik modal).
+- **Cek Daftar Belanja**: Masuk sebagai `sari@takar.test` → **Jadwal PO** → *Open PO Spesial Keluarga #13* → **Lihat Daftar Belanja**.
 - **Cek Verifikasi Pembayaran**: Masuk sebagai `sari@takar.test` → **Verifikasi Bayar** (ada bukti DP `PO-20261224-A101` menunggu persetujuan).
-- **Cek Validasi Kode Pickup**: Masuk sebagai `sari@takar.test` → **Jadwal Ambil** → masukkan kode **`X6D3Q8`** untuk validasi pickup order siap ambil.
+- **Cek Kode Ambil**: Masuk sebagai `sari@takar.test` → **Jadwal Ambil** → masukkan kode **`X6D3Q8`** untuk pesanan yang sudah siap diambil.
 - **Cek Pelunasan Pembeli**: Masuk sebagai `andi@pembeli.id` → **Pesanan Saya** → buka `PO-20261224-B202` (status *DP Terverifikasi*) untuk unggah bukti pelunasan.

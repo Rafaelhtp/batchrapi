@@ -1,6 +1,7 @@
 import { createDatabase, type DB } from './connection.ts';
 import { hashPassword } from '../server/auth.ts';
 import { generateShoppingList } from '../server/domain.ts';
+import { sampleProofUrl } from '../server/sampleProof.ts';
 
 export const SEED_IMAGES = {
   hero: '/src/assets/images/hero_kuliner_umkm_1798212769682.jpg',
@@ -277,11 +278,12 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     const insertBatch = db.prepare(
       `INSERT INTO batches (
         store_id, name, open_at, close_at, pickup_start, pickup_end,
-        max_quota, booked_quota, dp_percentage, status, notes, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        max_quota, dp_percentage, status, notes, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
-    // Batch 1: OPEN — Dapur Bu Sari, kuota 50, terpakai 38 (sisa 12!)
+    // Kuota yang terisi tidak ditulis di sini; angkanya dihitung dari pesanan contoh di bagian 9.
+    // Batch 1: OPEN — Dapur Bu Sari
     const batchOpenSariId = Number(
       insertBatch.run(
         storeSariId,
@@ -291,7 +293,6 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
         isoOffsetHours(64),
         isoOffsetHours(72),
         50,
-        38,
         50,
         'open',
         'Dipanggang subuh hari pengambilan. Wajib DP 50% untuk mengunci kuota.',
@@ -309,7 +310,6 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
         isoOffsetHours(13),
         isoOffsetHours(21),
         40,
-        38,
         50,
         'closed',
         'Kuota sudah ditutup. Daftar belanja bahan baku sudah dihitung untuk seluruh pesanan terverifikasi.',
@@ -327,7 +327,6 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
         isoOffsetHours(61),
         isoOffsetHours(69),
         40,
-        26,
         50,
         'open',
         'Pengambilan hangat atau frozen pack di dapur Kemang, Jakarta Selatan.',
@@ -342,270 +341,246 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     setCosts.run(35000, 70000, 15000, batchOpenRinaId);
 
     // 7. Batch Products
-    const insertBp = db.prepare(
-      `INSERT INTO batch_products (batch_id, product_id, price_override, quota, booked_qty)
-       VALUES (?, ?, ?, ?, ?)`,
-    );
+    const insertBp = db.prepare('INSERT INTO batch_products (batch_id, product_id, quota) VALUES (?, ?, ?)');
+    const addProduct = (batchId: number, productId: number, quota: number) =>
+      Number(insertBp.run(batchId, productId, quota).lastInsertRowid);
 
-    // Batch 1 (open, total max_quota 50, booked 38 => sisa 12)
-    const bpOpenLapis = Number(insertBp.run(batchOpenSariId, prodKueLapis, null, 32, 24).lastInsertRowid); // sisa 8
-    const bpOpenBolu = Number(insertBp.run(batchOpenSariId, prodBoluPandan, null, 18, 14).lastInsertRowid); // sisa 4
-
-    // Batch 2 (closed)
+    const openLapis = addProduct(batchOpenSariId, prodKueLapis, 32);
+    const openBolu = addProduct(batchOpenSariId, prodBoluPandan, 18);
     // Bolu dimasukkan lebih dulu karena foto produk pertama menjadi sampul PO, supaya tidak kembar dengan Batch 1.
-    const bpClosedBolu = Number(insertBp.run(batchClosedSariId, prodBoluPandan, null, 8, 6).lastInsertRowid);
-    const bpClosedLapis = Number(insertBp.run(batchClosedSariId, prodKueLapis, null, 32, 32).lastInsertRowid);
+    const closedBolu = addProduct(batchClosedSariId, prodBoluPandan, 8);
+    const closedLapis = addProduct(batchClosedSariId, prodKueLapis, 32);
+    const rinaDimsum = addProduct(batchOpenRinaId, prodDimsum, 25);
+    const rinaRisoles = addProduct(batchOpenRinaId, prodRisoles, 15);
 
-    // Batch 3 (open, Dimsum Mbak Rina)
-    insertBp.run(batchOpenRinaId, prodDimsum, null, 25, 17); // sisa 8
-    insertBp.run(batchOpenRinaId, prodRisoles, null, 15, 9); // sisa 6
-
-    // 8. Pickup Slots (3 slots per batch)
+    // 8. Pickup Slots (3 per PO, masing-masing 2 jam)
     const insertSlot = db.prepare(
-      `INSERT INTO pickup_slots (batch_id, start_time, end_time, capacity, booked_count)
-       VALUES (?, ?, ?, ?, ?)`,
+      'INSERT INTO pickup_slots (batch_id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)',
     );
+    const addSlots = (batchId: number, firstHour: number, capacities: number[]) =>
+      capacities.map((capacity, i) =>
+        Number(
+          insertSlot.run(batchId, isoOffsetHours(firstHour + i * 2), isoOffsetHours(firstHour + i * 2 + 2), capacity)
+            .lastInsertRowid,
+        ),
+      );
+    // Jam kedua PO Bu Sari sengaja penuh, supaya tampilan jam yang habis ikut terlihat.
+    const openSlots = addSlots(batchOpenSariId, 64, [6, 4, 6]);
+    const closedSlots = addSlots(batchClosedSariId, 13, [4, 4, 4]);
+    const rinaSlots = addSlots(batchOpenRinaId, 61, [6, 6, 6]);
 
-    // Slots for Batch 1 (open)
-    const slotOpen1 = Number(
-      insertSlot.run(batchOpenSariId, isoOffsetHours(64), isoOffsetHours(66), 8, 5).lastInsertRowid,
-    );
-    insertSlot.run(batchOpenSariId, isoOffsetHours(66), isoOffsetHours(68), 8, 8); // Penuh!
-    insertSlot.run(batchOpenSariId, isoOffsetHours(68), isoOffsetHours(70), 10, 3);
-
-    // Slots for Batch 2 (closed) — 3 pickup slots
-    const slotClosed1 = Number(
-      insertSlot.run(batchClosedSariId, isoOffsetHours(13), isoOffsetHours(15), 4, 2).lastInsertRowid,
-    );
-    const slotClosed2 = Number(
-      insertSlot.run(batchClosedSariId, isoOffsetHours(15), isoOffsetHours(17), 4, 2).lastInsertRowid,
-    );
-    const slotClosed3 = Number(
-      insertSlot.run(batchClosedSariId, isoOffsetHours(17), isoOffsetHours(19), 4, 1).lastInsertRowid,
-    );
-
-    // Slots for Batch 3 (open Rina)
-    insertSlot.run(batchOpenRinaId, isoOffsetHours(61), isoOffsetHours(63), 10, 4);
-    insertSlot.run(batchOpenRinaId, isoOffsetHours(63), isoOffsetHours(65), 10, 6);
-    insertSlot.run(batchOpenRinaId, isoOffsetHours(65), isoOffsetHours(67), 10, 2);
-
-    // 9. Demo Orders on Batch 2 (5 orders in 5 distinct statuses: pending_payment, dp_paid, paid, ready, picked_up)
+    // 9. Pesanan contoh
     const insertOrder = db.prepare(
       `INSERT INTO orders (
         batch_id, buyer_id, code, status, payment_mode, total_amount, dp_amount, paid_amount,
-        pickup_slot_id, pickup_code, buyer_note, idempotency_key, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pickup_slot_id, pickup_code, buyer_note, idempotency_key, source, customer_name, customer_phone, created_at
+      ) SELECT batch_id, ?, ?, ?, ?, ?, ?, ?, id, ?, ?, ?, ?, ?, ?, ? FROM pickup_slots WHERE id = ?`,
     );
     const insertOrderItem = db.prepare(
       `INSERT INTO order_items (order_id, batch_product_id, qty, unit_price, subtotal)
-       VALUES (?, ?, ?, ?, ?)`,
+       SELECT ?, bp.id, ?, p.price, p.price * ? FROM batch_products bp JOIN products p ON p.id = bp.product_id WHERE bp.id = ?`,
     );
     const insertPayment = db.prepare(
       `INSERT INTO payments (order_id, type, amount, proof_url, status, verified_by, verified_at, note, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
+    const priceOf = db
+      .prepare('SELECT p.price FROM batch_products bp JOIN products p ON p.id = bp.product_id WHERE bp.id = ?')
+      .pluck();
+    let demoOrderCount = 0;
 
-    // Order 1: pending_payment (Andi) — 8 slice Kue Lapis (Rp 200.000), uploaded DP waiting admin verification
-    const ord1 = Number(
-      insertOrder.run(
-        batchClosedSariId,
-        andiId,
-        'PO-20261224-A101',
-        'pending_payment',
-        'dp',
-        200000,
-        100000,
-        0,
-        slotClosed1,
-        'K7M2P9',
-        'Tolong pisahkan kotak jadi 2 ya Bu.',
-        'seed-ord-1',
-        isoOffsetHours(-20),
-      ).lastInsertRowid,
-    );
-    insertOrderItem.run(ord1, bpClosedLapis, 8, 25000, 200000);
-    insertPayment.run(
-      ord1,
-      'dp',
-      100000,
-      SEED_IMAGES.kueLapis,
-      'pending',
-      null,
-      null,
-      'Transfer BCA m-Banking a.n. Andi Pratama',
-      isoOffsetHours(-19),
-    );
+    /** `buyer` berupa id akun pembeli, atau nama pembeli untuk pesanan yang dicatat penjual dari WhatsApp. */
+    const addOrder = (order: {
+      code: string;
+      pickupCode: string;
+      seller: number;
+      buyer: number | string;
+      slot: number;
+      items: Array<[batchProductId: number, qty: number]>;
+      status: 'pending_payment' | 'dp_paid' | 'paid' | 'ready' | 'picked_up';
+      mode?: 'dp' | 'full';
+      /** Jam terhadap titik acuan, selalu negatif. */
+      at: number;
+      note?: string;
+      paymentNote?: string;
+    }) => {
+      const { seller, buyer, status, mode = 'dp', at } = order;
+      const viaWhatsApp = typeof buyer === 'string';
+      const items = order.items.filter(([, qty]) => qty > 0);
+      const total = items.reduce((sum, [bp, qty]) => sum + (priceOf.get(bp) as number) * qty, 0);
+      const dp = mode === 'dp' ? total / 2 : total;
+      const paid = status === 'pending_payment' ? 0 : status === 'dp_paid' ? dp : total;
+      demoOrderCount += 1;
 
-    // Order 2: dp_paid (Andi) — 8 slice Kue Lapis + 1 Bolu Pandan (Rp 285.000), DP Rp 142.500 verified, needs settlement Rp 142.500
-    const ord2 = Number(
-      insertOrder.run(
-        batchClosedSariId,
-        andiId,
-        'PO-20261224-B202',
-        'dp_paid',
-        'dp',
-        285000,
-        142500,
-        142500,
-        slotClosed1,
-        'R4N8V3',
-        'Untuk acara arisan keluarga.',
-        'seed-ord-2',
-        isoOffsetHours(-30),
-      ).lastInsertRowid,
-    );
-    insertOrderItem.run(ord2, bpClosedLapis, 8, 25000, 200000);
-    insertOrderItem.run(ord2, bpClosedBolu, 1, 85000, 85000);
-    insertPayment.run(
-      ord2,
-      'dp',
-      142500,
-      SEED_IMAGES.boluPandan,
-      'verified',
-      sariId,
-      isoOffsetHours(-28),
-      'DP 50% masuk rekening BCA',
-      isoOffsetHours(-29),
-    );
+      const orderId = Number(
+        insertOrder.run(
+          viaWhatsApp ? seller : buyer,
+          order.code,
+          status,
+          mode,
+          total,
+          dp,
+          paid,
+          order.pickupCode,
+          order.note ?? '',
+          `seed-ord-${demoOrderCount}`,
+          viaWhatsApp ? 'whatsapp' : 'app',
+          viaWhatsApp ? buyer : null,
+          viaWhatsApp ? '' : null,
+          isoOffsetHours(at),
+          order.slot,
+        ).lastInsertRowid,
+      );
+      for (const [bp, qty] of items) insertOrderItem.run(orderId, qty, qty, bp);
 
-    // Order 3: paid (Nadia) — 8 slice Kue Lapis + 2 Bolu Pandan (Rp 370.000), lunas
-    const ord3 = Number(
-      insertOrder.run(
-        batchClosedSariId,
-        nadiaId,
-        'PO-20261224-C303',
-        'paid',
-        'full',
-        370000,
-        370000,
-        370000,
-        slotClosed2,
-        'H9T5W2',
-        'Tambahkan kartu ucapan Selamat Tahun Baru.',
-        'seed-ord-3',
-        isoOffsetHours(-36),
-      ).lastInsertRowid,
-    );
-    insertOrderItem.run(ord3, bpClosedLapis, 8, 25000, 200000);
-    insertOrderItem.run(ord3, bpClosedBolu, 2, 85000, 170000);
-    insertPayment.run(
-      ord3,
-      'settlement',
-      370000,
-      SEED_IMAGES.kueLapis,
-      'verified',
-      sariId,
-      isoOffsetHours(-34),
-      'Lunas penuh',
-      isoOffsetHours(-35),
-    );
+      // Penjual mencatat sendiri pembayaran WhatsApp, jadi tidak ada bukti yang perlu dicek.
+      const pay = (type: 'dp' | 'settlement', amount: number, hour: number, note: string) => {
+        const pending = status === 'pending_payment';
+        insertPayment.run(
+          orderId,
+          type,
+          amount,
+          viaWhatsApp ? '' : sampleProofUrl(orderId, type),
+          pending ? 'pending' : 'verified',
+          pending ? null : seller,
+          pending ? null : isoOffsetHours(hour + 0.5),
+          viaWhatsApp ? 'Dicatat penjual (pesanan WhatsApp)' : (order.paymentNote ?? note),
+          isoOffsetHours(hour),
+        );
+      };
+      if (status === 'pending_payment') {
+        if (!viaWhatsApp) pay('dp', dp, at + 0.5, 'Menunggu dicek');
+      } else {
+        if (mode === 'dp') pay('dp', dp, at + 0.5, 'DP masuk rekening');
+        if (paid > dp || mode === 'full') pay('settlement', mode === 'full' ? total : total - dp, at + 1, 'Sudah lunas');
+      }
+      return orderId;
+    };
 
-    // Order 4: ready (Andi) — 4 slice Kue Lapis + 2 Bolu Pandan (Rp 270.000), lunas & siap diambil (use pickup code X6D3Q8 to test!)
-    const ord4 = Number(
-      insertOrder.run(
-        batchClosedSariId,
-        andiId,
-        'PO-20261224-D404',
-        'ready',
-        'dp',
-        270000,
-        135000,
-        270000,
-        slotClosed2,
-        'X6D3Q8',
-        'Diambil sendiri pakai motor.',
-        'seed-ord-4',
-        isoOffsetHours(-48),
-      ).lastInsertRowid,
-    );
-    insertOrderItem.run(ord4, bpClosedLapis, 4, 25000, 100000);
-    insertOrderItem.run(ord4, bpClosedBolu, 2, 85000, 170000);
-    insertPayment.run(
-      ord4,
-      'dp',
-      135000,
-      SEED_IMAGES.kueLapis,
-      'verified',
-      sariId,
-      isoOffsetHours(-46),
-      'DP verified',
-      isoOffsetHours(-47),
-    );
-    insertPayment.run(
-      ord4,
-      'settlement',
-      135000,
-      SEED_IMAGES.boluPandan,
-      'verified',
-      sariId,
-      isoOffsetHours(-22),
-      'Pelunasan verified',
-      isoOffsetHours(-23),
-    );
+    // PO #13 (tutup): satu pesanan untuk tiap status
+    const closed = { seller: sariId };
+    addOrder({
+      ...closed,
+      code: 'PO-20261224-A101',
+      pickupCode: 'K7M2P9',
+      buyer: andiId,
+      slot: closedSlots[0],
+      items: [[closedLapis, 8]],
+      status: 'pending_payment',
+      at: -20,
+      note: 'Tolong pisahkan kotak jadi 2 ya Bu.',
+      paymentNote: 'Transfer BCA m-Banking a.n. Andi Pratama',
+    });
+    const orderDpPaid = addOrder({
+      ...closed,
+      code: 'PO-20261224-B202',
+      pickupCode: 'R4N8V3',
+      buyer: andiId,
+      slot: closedSlots[0],
+      items: [
+        [closedLapis, 8],
+        [closedBolu, 1],
+      ],
+      status: 'dp_paid',
+      at: -30,
+      note: 'Untuk acara arisan keluarga.',
+    });
+    addOrder({
+      ...closed,
+      code: 'PO-20261224-C303',
+      pickupCode: 'H9T5W2',
+      buyer: nadiaId,
+      slot: closedSlots[1],
+      items: [
+        [closedLapis, 8],
+        [closedBolu, 2],
+      ],
+      status: 'paid',
+      mode: 'full',
+      at: -36,
+      note: 'Tambahkan kartu ucapan Selamat Tahun Baru.',
+    });
+    // Kode ambil X6D3Q8 dipakai di README untuk mencoba serah terima.
+    const orderReady = addOrder({
+      ...closed,
+      code: 'PO-20261224-D404',
+      pickupCode: 'X6D3Q8',
+      buyer: andiId,
+      slot: closedSlots[1],
+      items: [
+        [closedLapis, 4],
+        [closedBolu, 2],
+      ],
+      status: 'ready',
+      at: -48,
+      note: 'Diambil sendiri pakai motor.',
+    });
+    addOrder({
+      ...closed,
+      code: 'PO-20261224-E505',
+      pickupCode: 'M2F7C4',
+      buyer: nadiaId,
+      slot: closedSlots[2],
+      items: [
+        [closedLapis, 4],
+        [closedBolu, 1],
+      ],
+      status: 'picked_up',
+      mode: 'full',
+      at: -60,
+    });
 
-    // Order 5: picked_up (Nadia) — 4 slice Kue Lapis + 1 Bolu Pandan (Rp 185.000), sudah diambil
-    const ord5 = Number(
-      insertOrder.run(
-        batchClosedSariId,
-        nadiaId,
-        'PO-20261224-E505',
-        'picked_up',
-        'full',
-        185000,
-        185000,
-        185000,
-        slotClosed3,
-        'M2F7C4',
-        '',
-        'seed-ord-5',
-        isoOffsetHours(-60),
-      ).lastInsertRowid,
-    );
-    insertOrderItem.run(ord5, bpClosedLapis, 4, 25000, 100000);
-    insertOrderItem.run(ord5, bpClosedBolu, 1, 85000, 85000);
-    insertPayment.run(
-      ord5,
-      'settlement',
-      185000,
-      SEED_IMAGES.kueLapis,
-      'verified',
-      sariId,
-      isoOffsetHours(-58),
-      'Lunas',
-      isoOffsetHours(-59),
-    );
+    // PO yang sedang buka: [kode, kode ambil, pembeli, urutan jam ambil, [produk 1, produk 2], status, jam pesan]
+    type OpenOrder = [string, string, number | string, number, [number, number], 'pending_payment' | 'dp_paid' | 'paid', number];
+    const sariOrders: OpenOrder[] = [
+      ['PO-20261225-F606', 'P8J4L6', andiId, 0, [2, 1], 'dp_paid', -4],
+      ['PO-20261225-G707', 'B5W9T3', 'Ibu Ratna', 0, [4, 1], 'dp_paid', -11],
+      ['PO-20261225-H808', 'C7K2R8', nadiaId, 0, [4, 1], 'paid', -10],
+      ['PO-20261225-J909', 'D3V6N4', 'Pak Budi', 1, [0, 2], 'paid', -9.5],
+      ['PO-20261225-K110', 'F8Q4M7', 'Bu Lestari', 1, [3, 1], 'dp_paid', -8],
+      ['PO-20261225-L211', 'G2T9P5', 'Kak Fajar', 1, [2, 2], 'dp_paid', -7],
+      ['PO-20261225-M312', 'H6R3W8', 'Bu Endang', 1, [4, 1], 'paid', -6],
+      ['PO-20261225-N413', 'J4C7V2', 'Mbak Tika', 2, [2, 1], 'dp_paid', -5],
+      ['PO-20261225-P514', 'L9M5K3', 'Pak Hendra', 2, [0, 2], 'paid', -3],
+      ['PO-20261225-Q615', 'N7B2T6', 'Bu Yuni', 2, [3, 2], 'pending_payment', -2],
+    ];
+    const rinaOrders: OpenOrder[] = [
+      ['PO-20261225-R716', 'Q5D8H2', nadiaId, 0, [3, 1], 'dp_paid', -5.5],
+      ['PO-20261225-S817', 'R9F4J7', andiId, 0, [2, 2], 'paid', -5],
+      ['PO-20261225-T918', 'T3K6L8', 'Bu Wulan', 1, [4, 0], 'dp_paid', -4],
+      ['PO-20261225-U119', 'V8N2P4', 'Pak Joko', 1, [2, 3], 'paid', -3.5],
+      ['PO-20261225-V220', 'W4M7Q9', 'Kak Sinta', 1, [3, 1], 'dp_paid', -3],
+      ['PO-20261225-W321', 'Z6R3C5', 'Ibu Maya', 2, [3, 2], 'pending_payment', -2],
+    ];
+    const addOpenOrders = (seller: number, slots: number[], products: [number, number], orders: OpenOrder[]) => {
+      for (const [code, pickupCode, buyer, slot, qty, status, at] of orders) {
+        addOrder({
+          code,
+          pickupCode,
+          seller,
+          buyer,
+          slot: slots[slot],
+          items: [
+            [products[0], qty[0]],
+            [products[1], qty[1]],
+          ],
+          status,
+          at,
+        });
+      }
+    };
+    addOpenOrders(sariId, openSlots, [openLapis, openBolu], sariOrders);
+    addOpenOrders(rinaId, rinaSlots, [rinaDimsum, rinaRisoles], rinaOrders);
 
-    // Bonus: 1 active order on open Batch 1 so buyer Andi sees order & pending DP verification
-    const ordOpen = Number(
-      insertOrder.run(
-        batchOpenSariId,
-        andiId,
-        'PO-20261225-F606',
-        'dp_paid',
-        'dp',
-        135000,
-        67500,
-        67500,
-        slotOpen1,
-        'P8J4L6',
-        'Titip potong tipis ya Bu.',
-        'seed-ord-open',
-        isoOffsetHours(-4),
-      ).lastInsertRowid,
-    );
-    insertOrderItem.run(ordOpen, bpOpenLapis, 2, 25000, 50000);
-    insertOrderItem.run(ordOpen, bpOpenBolu, 1, 85000, 85000);
-    insertPayment.run(
-      ordOpen,
-      'dp',
-      67500,
-      SEED_IMAGES.boluPandan,
-      'verified',
-      sariId,
-      isoOffsetHours(-3),
-      'DP masuk',
-      isoOffsetHours(-4),
-    );
+    // Kuota dan jam ambil yang terisi selalu dihitung dari pesanannya, supaya angkanya tidak bisa berbeda.
+    db.exec(`
+      UPDATE batch_products SET booked_qty =
+        (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE batch_product_id = batch_products.id);
+      UPDATE batches SET booked_quota =
+        (SELECT COALESCE(SUM(booked_qty), 0) FROM batch_products WHERE batch_id = batches.id);
+      UPDATE pickup_slots SET booked_count =
+        (SELECT COUNT(*) FROM orders WHERE pickup_slot_id = pickup_slots.id);
+    `);
 
     // 10. Seed Notifications
     const insertNotif = db.prepare(
@@ -625,15 +600,15 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
       'payment_verified',
       'DP Pesanan PO-20261224-B202 diterima',
       'Pembayaran DP Rp 142.500 telah diverifikasi. Sisa pelunasan Rp 142.500 dapat diunggah sebelum jadwal ambil.',
-      `/orders/${ord2}`,
+      `/orders/${orderDpPaid}`,
       isoOffsetHours(-3),
     );
     insertNotif.run(
       andiId,
       'order_ready',
       'Pesanan PO-20261224-D404 siap diambil!',
-      'Tunjukkan kode pickup X6D3Q8 kepada admin Dapur Bu Sari saat pengambilan.',
-      `/orders/${ord4}`,
+      'Tunjukkan kode ambil X6D3Q8 kepada Dapur Bu Sari saat pengambilan.',
+      `/orders/${orderReady}`,
       isoOffsetHours(-1),
     );
 
@@ -707,10 +682,10 @@ if (isDirectRun) {
     console.log('Database sudah berisi data. Gunakan `npm run db:seed -- --reset` untuk reset data demo.');
   } else {
     console.log('Seed data demo TAKAR berhasil dibuat!');
-    console.log('Admin 1 (Bandung): sari@takar.test / demo1234');
-    console.log('Admin 2 (Jakarta): rina@takar.test / demo1234');
-    console.log('Pembeli 1:         andi@pembeli.id / demo1234');
-    console.log('Pembeli 2:         nadia@pembeli.id / demo1234');
+    console.log('Penjual 1 (Bandung): sari@takar.test / demo1234');
+    console.log('Penjual 2 (Jakarta): rina@takar.test / demo1234');
+    console.log('Pembeli 1:           andi@pembeli.id / demo1234');
+    console.log('Pembeli 2:           nadia@pembeli.id / demo1234');
   }
   db.close();
 }
