@@ -624,6 +624,15 @@ export function cancelOrderBySeller(db: DB, orderId: number, now: Date = new Dat
   return tx.immediate();
 }
 
+/** Menghapus semua isi sebuah toko, tetapi tokonya tetap ada. Urutannya mengikuti relasi RESTRICT di skema. */
+export function clearStore(db: DB, storeId: number) {
+  db.prepare('DELETE FROM orders WHERE batch_id IN (SELECT id FROM batches WHERE store_id = ?)').run(storeId);
+  db.prepare('DELETE FROM batches WHERE store_id = ?').run(storeId);
+  db.prepare('DELETE FROM recipes WHERE product_id IN (SELECT id FROM products WHERE store_id = ?)').run(storeId);
+  db.prepare('DELETE FROM products WHERE store_id = ?').run(storeId);
+  db.prepare('DELETE FROM ingredients WHERE store_id = ?').run(storeId);
+}
+
 /**
  * Membatalkan pesanan yang belum dibayar sampai batas waktunya. Pesanan dengan bukti transfer
  * yang masih menunggu dicek penjual tidak dibatalkan. Mengembalikan jumlah pesanan yang dibatalkan.

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
+import { isDemoAccount } from '../../lib/demo';
 import { nextSetupStep, type StoreSetup } from '../../lib/setup';
 import type { BatchListItem, OrderSource, OrderStatus } from '../../lib/types';
 import {
@@ -152,6 +153,7 @@ export function AdminDashboardPage() {
   const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [storeForm, setStoreForm] = useState<StoreData | null>(null);
   const [savingStore, setSavingStore] = useState(false);
+  const profileLocked = isDemoAccount(user?.email);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -483,76 +485,85 @@ export function AdminDashboardPage() {
       >
         {storeForm && (
           <form onSubmit={handleSaveStore} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {profileLocked && (
+              <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                Profil toko contoh tidak bisa diubah. Daftarkan toko sendiri untuk mengisinya.
+              </p>
+            )}
+            <fieldset disabled={profileLocked} className="min-w-0 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="st-name">Nama Toko</Label>
+                  <Input
+                    id="st-name"
+                    required
+                    value={storeForm.name}
+                    onChange={(e) => setStoreForm({ ...storeForm, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="st-city">Kota</Label>
+                  <Input
+                    id="st-city"
+                    required
+                    value={storeForm.city}
+                    onChange={(e) => setStoreForm({ ...storeForm, city: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="st-wa">Nomor WhatsApp</Label>
+                  <Input
+                    id="st-wa"
+                    required
+                    value={storeForm.whatsapp}
+                    onChange={(e) => setStoreForm({ ...storeForm, whatsapp: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="st-dp">Minimal DP (%)</Label>
+                  <Input
+                    id="st-dp"
+                    type="number"
+                    min={10}
+                    max={90}
+                    required
+                    value={storeForm.dp_percentage}
+                    onChange={(e) =>
+                      setStoreForm({ ...storeForm, dp_percentage: Number(e.target.value) })
+                    }
+                  />
+                </div>
+              </div>
               <div>
-                <Label htmlFor="st-name">Nama Toko</Label>
+                <Label htmlFor="st-bank">Informasi Rekening Transfer</Label>
                 <Input
-                  id="st-name"
+                  id="st-bank"
                   required
-                  value={storeForm.name}
-                  onChange={(e) => setStoreForm({ ...storeForm, name: e.target.value })}
+                  placeholder="Contoh: BCA 1234567890 a.n. Ibu Dewi"
+                  value={storeForm.bank_info}
+                  onChange={(e) => setStoreForm({ ...storeForm, bank_info: e.target.value })}
                 />
               </div>
               <div>
-                <Label htmlFor="st-city">Kota</Label>
-                <Input
-                  id="st-city"
-                  required
-                  value={storeForm.city}
-                  onChange={(e) => setStoreForm({ ...storeForm, city: e.target.value })}
+                <Label htmlFor="st-desc">Deskripsi Toko</Label>
+                <Textarea
+                  id="st-desc"
+                  value={storeForm.description}
+                  onChange={(e) => setStoreForm({ ...storeForm, description: e.target.value })}
                 />
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="st-wa">Nomor WhatsApp</Label>
-                <Input
-                  id="st-wa"
-                  required
-                  value={storeForm.whatsapp}
-                  onChange={(e) => setStoreForm({ ...storeForm, whatsapp: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="st-dp">Minimal DP (%)</Label>
-                <Input
-                  id="st-dp"
-                  type="number"
-                  min={10}
-                  max={90}
-                  required
-                  value={storeForm.dp_percentage}
-                  onChange={(e) =>
-                    setStoreForm({ ...storeForm, dp_percentage: Number(e.target.value) })
-                  }
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="st-bank">Informasi Rekening Transfer</Label>
-              <Input
-                id="st-bank"
-                required
-                placeholder="Contoh: BCA 1234567890 a.n. Ibu Dewi"
-                value={storeForm.bank_info}
-                onChange={(e) => setStoreForm({ ...storeForm, bank_info: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label htmlFor="st-desc">Deskripsi Toko</Label>
-              <Textarea
-                id="st-desc"
-                value={storeForm.description}
-                onChange={(e) => setStoreForm({ ...storeForm, description: e.target.value })}
-              />
-            </div>
+            </fieldset>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setStoreModalOpen(false)}>
-                Batal
+                {profileLocked ? 'Tutup' : 'Batal'}
               </Button>
-              <Button type="submit" disabled={savingStore}>
-                {savingStore ? 'Menyimpan...' : 'Simpan Profil'}
-              </Button>
+              {!profileLocked && (
+                <Button type="submit" disabled={savingStore}>
+                  {savingStore ? 'Menyimpan...' : 'Simpan Profil'}
+                </Button>
+              )}
             </div>
           </form>
         )}

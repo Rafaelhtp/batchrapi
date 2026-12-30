@@ -3,7 +3,7 @@ import type { DB } from '../db/connection.ts';
 import { SEED_IMAGES } from '../db/seed.ts';
 import type { TrialStatus } from '../lib/trial.ts';
 import { getBatchBreakEven } from './breakEven.ts';
-import { atomicCheckout, createWhatsAppOrder, DomainError, submitPayment } from './domain.ts';
+import { atomicCheckout, clearStore, createWhatsAppOrder, DomainError, submitPayment } from './domain.ts';
 import { sampleProofUrl, SHORT_SUFFIX } from './sampleProof.ts';
 
 /**
@@ -44,7 +44,7 @@ const SAMPLE_ORDERS: SampleOrder[] = [
 
 const emailOf = (key: string, token: string) => `${key}-${token}@${TRIAL_DOMAIN}`;
 
-/** Menghapus toko coba beserta isinya. Urutannya mengikuti relasi RESTRICT di skema. */
+/** Menghapus toko coba beserta isinya. */
 function deleteTrialStore(db: DB, storeId: number) {
   const store = db
     .prepare(
@@ -53,11 +53,7 @@ function deleteTrialStore(db: DB, storeId: number) {
     .get(storeId) as { id: number; email: string } | undefined;
   if (!store) return;
 
-  db.prepare('DELETE FROM orders WHERE batch_id IN (SELECT id FROM batches WHERE store_id = ?)').run(store.id);
-  db.prepare('DELETE FROM batches WHERE store_id = ?').run(store.id);
-  db.prepare('DELETE FROM recipes WHERE product_id IN (SELECT id FROM products WHERE store_id = ?)').run(store.id);
-  db.prepare('DELETE FROM products WHERE store_id = ?').run(store.id);
-  db.prepare('DELETE FROM ingredients WHERE store_id = ?').run(store.id);
+  clearStore(db, store.id);
   db.prepare('DELETE FROM stores WHERE id = ?').run(store.id);
 
   // Akun coba yang sempat memesan di toko sungguhan dibiarkan, supaya pesanan toko itu tidak ikut hilang.

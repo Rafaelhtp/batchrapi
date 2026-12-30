@@ -1,3 +1,13 @@
+import type { Request } from 'express';
+
+/**
+ * Alamat pengunjung untuk menghitung percobaan. Di Railway, X-Forwarded-For berisi alamat perantara yang berganti-ganti;
+ * alamat aslinya dikirim Railway di X-Real-IP. Di tempat lain header itu bisa dikarang pengunjung, jadi tidak dipakai.
+ */
+export function visitorAddress(req: Request): string {
+  return (process.env.RAILWAY_PROJECT_ID && req.get('x-real-ip')) || req.ip || '';
+}
+
 /**
  * Penghitung percobaan di memori: setelah `max` percobaan, kunci yang sama harus menunggu sampai
  * `windowMs` sejak percobaan pertamanya. Hitungannya kosong lagi saat server dinyalakan ulang.

@@ -146,6 +146,8 @@ npm run build
 1. Pasang **penyimpanan permanen** (volume) di folder `/data`. Database dan bukti transfer disimpan di sana.
 2. Isi variabel **`SESSION_SECRET`** dengan kunci acak. Cara membuatnya ada di `.env.example`.
 
+Supaya web publik tidak mudah disalahgunakan, server membatasi per alamat pengunjung: 10 kali salah kata sandi per 15 menit, 20 pendaftaran, 30 dapur coba, dan 40 unggahan gambar per jam. Unggahan juga berhenti saat total gambar mencapai 300 MB, supaya database tetap punya ruang.
+
 Saat pertama kali menyala, database kosong otomatis diisi data contoh. Untuk memeriksa apakah server hidup, buka `/api/health`.
 
 ---
@@ -175,6 +177,10 @@ Semua akun demo memakai kata sandi: **`demo1234`** (juga tersedia tombol login c
 | **Penjual (Jakarta)** | Dimsum Mbak Rina | `rina@takar.test` | `demo1234` |
 | **Pembeli 1** | Andi Pratama | `andi@pembeli.id` | `demo1234` |
 | **Pembeli 2** | Nadia Kusuma | `nadia@pembeli.id` | `demo1234` |
+
+Kata sandi akun ini diketahui semua orang, jadi toko contohnya dilindungi:
+- Nama toko, nomor WhatsApp, dan rekeningnya tidak bisa diubah.
+- Di hosting, isi toko contoh (produk, bahan, PO, dan pesanan) kembali seperti semula setiap pukul 03.00 WIB. Toko lain tidak disentuh. Kodenya ada di `restoreDemoData` (`src/db/seed.ts`), dengan test di `tests/online.test.ts`.
 
 ### Tips Uji Cepat
 - **Cek Anti-Boncos**: Masuk sebagai `sari@takar.test` → **Jadwal PO** → *Open PO Akhir Pekan #14* (sudah melewati balik modal).

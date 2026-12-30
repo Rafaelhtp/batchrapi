@@ -40,7 +40,7 @@ async function startServer() {
   });
 
   // Mount API routes
-  app.use('/api', createApiRouter(db, uploadsDir));
+  app.use('/api', createApiRouter(db, uploadsDir, { restoreDemo: process.env.NODE_ENV === 'production' }));
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');

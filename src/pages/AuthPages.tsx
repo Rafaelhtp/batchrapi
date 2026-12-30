@@ -5,16 +5,10 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { DEMO_ACCOUNTS } from '../lib/demo';
 import { whatsappPhoneField } from '../lib/phone';
 import { HERO_IMAGE_URL } from '../lib/utils';
 import { Button, Input, Label } from '../components/ui/primitives';
-
-const DEMO_ACCOUNTS = [
-  { label: 'Penjual: Dapur Bu Sari (Bandung)', email: 'sari@takar.test', role: 'admin' },
-  { label: 'Penjual: Dimsum Mbak Rina (Jakarta)', email: 'rina@takar.test', role: 'admin' },
-  { label: 'Pembeli: Andi Pratama', email: 'andi@pembeli.id', role: 'buyer' },
-  { label: 'Pembeli: Nadia Kusuma', email: 'nadia@pembeli.id', role: 'buyer' },
-];
 
 /** Foto di kiri (layar lebar saja), formulir di kanan. */
 function AuthShell({ children }: { children: React.ReactNode }) {
@@ -147,6 +141,7 @@ export function LoginPage() {
           <div className="text-xs font-bold text-stone-900">Akses Cepat Akun Demo</div>
           <p className="text-xs text-stone-500 mt-0.5">
             Klik salah satu akun di bawah untuk langsung mencoba sebagai pembeli atau penjual (sandi: <code className="font-mono">demo1234</code>).
+            Isi toko contoh kembali seperti semula setiap pukul 03.00 WIB.
           </p>
         </div>
         <div className="grid grid-cols-1 gap-2">

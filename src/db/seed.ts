@@ -1,6 +1,7 @@
 import { createDatabase, type DB } from './connection.ts';
+import { DEMO_ACCOUNTS } from '../lib/demo.ts';
 import { hashPassword } from '../server/auth.ts';
-import { generateShoppingList } from '../server/domain.ts';
+import { clearStore, generateShoppingList } from '../server/domain.ts';
 import { sampleProofUrl } from '../server/sampleProof.ts';
 
 export const SEED_IMAGES = {
@@ -14,7 +15,7 @@ export const SEED_IMAGES = {
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-const DEMO_OWNERS = ['sari@takar.test', 'rina@takar.test'] as const;
+const DEMO_OWNERS = DEMO_ACCOUNTS.filter((a) => a.role === 'admin').map((a) => a.email);
 const DEMO_BATCHES = {
   sariOpen: 'Open PO Akhir Pekan #14 — Lapis Legit & Bolu Pandan',
   sariClosed: 'Open PO Spesial Keluarga #13',
@@ -34,11 +35,6 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
   if (existingUsers.cnt > 0 && !options.forceReset) {
     return { skipped: true };
   }
-
-  const baseMs = lastNinePmWib(options.now ?? new Date());
-  const isoOffsetHours = (hours: number) => new Date(baseMs + hours * HOUR_MS).toISOString();
-  // Juga menjadi created_at toko contoh, yang dibaca refreshDemoDates.
-  const nowIso = isoOffsetHours(0);
 
   const tx = db.transaction(() => {
     if (options.forceReset) {
@@ -60,40 +56,63 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
         DELETE FROM users;
       `);
     }
+    insertDemoData(db, options.now ?? new Date());
+  });
+  tx.immediate();
+  return { skipped: false };
+}
 
+/**
+ * Mengisi akun dan toko contoh. Akun dan toko yang sudah ada ditimpa dengan id yang sama, supaya sesi login dan
+ * tautan toko tetap berlaku. `keepBatchIds` berisi id untuk [PO buka, PO tutup] Bu Sari dan [PO buka] Mbak Rina.
+ */
+function insertDemoData(db: DB, now: Date, keepBatchIds: Array<number | undefined> = []) {
+  const baseMs = lastNinePmWib(now);
+  const isoOffsetHours = (hours: number) => new Date(baseMs + hours * HOUR_MS).toISOString();
+  // Menjadi created_at toko contoh yang dibaca refreshDemoDates, dan created_at akunnya yang dibaca restoreDemoData.
+  const nowIso = isoOffsetHours(0);
+
+  const tx = db.transaction(() => {
     const demoPassHash = hashPassword('demo1234');
 
     // 1. Users (2 Admin UMKM + 2 Buyer Demo)
-    const insertUser = db.prepare(
-      `INSERT INTO users (email, password_hash, name, role, phone, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    );
+    const insertUser = db
+      .prepare(
+        `INSERT INTO users (email, password_hash, name, role, phone, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash, name = excluded.name,
+           role = excluded.role, phone = excluded.phone, created_at = excluded.created_at
+         RETURNING id`,
+      )
+      .pluck();
 
     const sariId = Number(
-      insertUser.run('sari@takar.test', demoPassHash, 'Bu Sari Rahmawati', 'admin', '6281220011223', nowIso)
-        .lastInsertRowid,
+      insertUser.get('sari@takar.test', demoPassHash, 'Bu Sari Rahmawati', 'admin', '6281220011223', nowIso),
     );
     const rinaId = Number(
-      insertUser.run('rina@takar.test', demoPassHash, 'Mbak Rina Kartika', 'admin', '6281311223344', nowIso)
-        .lastInsertRowid,
+      insertUser.get('rina@takar.test', demoPassHash, 'Mbak Rina Kartika', 'admin', '6281311223344', nowIso),
     );
     const andiId = Number(
-      insertUser.run('andi@pembeli.id', demoPassHash, 'Andi Pratama', 'buyer', '6285612345678', nowIso)
-        .lastInsertRowid,
+      insertUser.get('andi@pembeli.id', demoPassHash, 'Andi Pratama', 'buyer', '6285612345678', nowIso),
     );
     const nadiaId = Number(
-      insertUser.run('nadia@pembeli.id', demoPassHash, 'Nadia Kusuma', 'buyer', '6287798765432', nowIso)
-        .lastInsertRowid,
+      insertUser.get('nadia@pembeli.id', demoPassHash, 'Nadia Kusuma', 'buyer', '6287798765432', nowIso),
     );
 
     // 2. Stores
-    const insertStore = db.prepare(
-      `INSERT INTO stores (owner_id, name, slug, city, description, whatsapp, logo_url, dp_percentage, bank_info, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
+    const insertStore = db
+      .prepare(
+        `INSERT INTO stores (owner_id, name, slug, city, description, whatsapp, logo_url, dp_percentage, bank_info, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (slug) DO UPDATE SET name = excluded.name, city = excluded.city, description = excluded.description,
+           whatsapp = excluded.whatsapp, logo_url = excluded.logo_url, dp_percentage = excluded.dp_percentage,
+           bank_info = excluded.bank_info, created_at = excluded.created_at
+         RETURNING id`,
+      )
+      .pluck();
 
     const storeSariId = Number(
-      insertStore.run(
+      insertStore.get(
         sariId,
         'Dapur Bu Sari',
         'dapur-bu-sari',
@@ -104,11 +123,11 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
         50,
         'BCA 7770123456 a.n. Sari Rahmawati',
         nowIso,
-      ).lastInsertRowid,
+      ),
     );
 
     const storeRinaId = Number(
-      insertStore.run(
+      insertStore.get(
         rinaId,
         'Dimsum Mbak Rina',
         'dimsum-mbak-rina',
@@ -119,7 +138,7 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
         50,
         'Mandiri 1240009876543 a.n. Rina Kartika',
         nowIso,
-      ).lastInsertRowid,
+      ),
     );
 
     // 3. Ingredients (Dapur Bu Sari)
@@ -277,15 +296,16 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     // 6. Batches
     const insertBatch = db.prepare(
       `INSERT INTO batches (
-        store_id, name, open_at, close_at, pickup_start, pickup_end,
+        id, store_id, name, open_at, close_at, pickup_start, pickup_end,
         max_quota, dp_percentage, status, notes, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     // Kuota yang terisi tidak ditulis di sini; angkanya dihitung dari pesanan contoh di bagian 9.
     // Batch 1: OPEN — Dapur Bu Sari
     const batchOpenSariId = Number(
       insertBatch.run(
+        keepBatchIds[0] ?? null,
         storeSariId,
         DEMO_BATCHES.sariOpen,
         isoOffsetHours(-12),
@@ -303,6 +323,7 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     // Batch 2: CLOSED — Dapur Bu Sari, 5 orders in 5 distinct statuses + shopping list generated
     const batchClosedSariId = Number(
       insertBatch.run(
+        keepBatchIds[1] ?? null,
         storeSariId,
         DEMO_BATCHES.sariClosed,
         isoOffsetHours(-96),
@@ -320,6 +341,7 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     // Batch 3: OPEN — Dimsum Mbak Rina (Jakarta)
     const batchOpenRinaId = Number(
       insertBatch.run(
+        keepBatchIds[2] ?? null,
         storeRinaId,
         DEMO_BATCHES.rinaOpen,
         isoOffsetHours(-6),
@@ -617,14 +639,46 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     return { batchClosedSariId, sariId };
   });
 
-  const result = tx.immediate();
+  const { sariId, batchClosedSariId } = tx.immediate();
 
   // 11. Generate 1 audited Shopping List snapshot for the closed batch
-  if (result && 'batchClosedSariId' in result) {
-    generateShoppingList(db, result.sariId, result.batchClosedSariId, options.now);
-  }
+  generateShoppingList(db, sariId, batchClosedSariId, now);
+}
 
-  return { skipped: false };
+// Data contoh dibuat dengan titik acuan pukul 21.00 WIB; 30 jam sesudahnya adalah pukul 03.00 WIB, saat web sepi.
+const RESTORE_AFTER_MS = 30 * HOUR_MS;
+
+/**
+ * Mengembalikan akun dan toko contoh seperti semula, sekali sehari mulai pukul 03.00 WIB. Kata sandi akun contoh diketahui
+ * semua orang, jadi perubahan apa pun dari pengunjung tidak boleh bertahan lama. Toko lain tidak disentuh.
+ */
+export function restoreDemoData(db: DB, now: Date = new Date()): boolean {
+  const emails = DEMO_ACCOUNTS.map((a) => a.email);
+  const demoUsers = `SELECT id FROM users WHERE email IN (${emails.map(() => '?').join(', ')})`;
+  const last = db.prepare(`SELECT MIN(created_at) FROM users WHERE id IN (${demoUsers})`).pluck().get(...emails) as string | null;
+  if (!last || now.getTime() - Date.parse(last) < RESTORE_AFTER_MS) return false;
+
+  const tx = db.transaction(() => {
+    const storeIdOf = (email: string) =>
+      db.prepare('SELECT s.id FROM stores s JOIN users u ON u.id = s.owner_id WHERE u.email = ?').pluck().get(email) as number;
+    // PO bawaan selalu yang paling awal di tokonya. Nomornya dipertahankan supaya tautan /batches/1 tidak mati.
+    const batchIdsOf = (storeId: number) =>
+      db.prepare('SELECT id FROM batches WHERE store_id = ? ORDER BY id').pluck().all(storeId) as number[];
+    const [sari, rina] = DEMO_OWNERS.map(storeIdOf);
+    const keepBatchIds = [...[0, 1].map((i) => batchIdsOf(sari)[i]), batchIdsOf(rina)[0]];
+
+    for (const storeId of [sari, rina]) {
+      db.prepare(
+        `DELETE FROM notifications WHERE link IN
+           (SELECT '/orders/' || o.id FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.store_id = ?)`,
+      ).run(storeId);
+      clearStore(db, storeId);
+    }
+    db.prepare(`DELETE FROM notifications WHERE user_id IN (${demoUsers})`).run(...emails);
+    insertDemoData(db, now, keepBatchIds);
+  });
+  tx.immediate();
+  return true;
 }
 
 /**

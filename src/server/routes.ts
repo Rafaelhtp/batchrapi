@@ -4,7 +4,7 @@ import path from 'path';
 import { Router, type NextFunction, type Response } from 'express';
 import type { ZodError } from 'zod';
 import type { DB } from '../db/connection.ts';
-import { refreshDemoDates } from '../db/seed.ts';
+import { refreshDemoDates, restoreDemoData } from '../db/seed.ts';
 import {
   createAuthMiddleware,
   hashPassword,
@@ -14,10 +14,11 @@ import {
   verifyPassword,
   type AuthedRequest,
 } from './auth.ts';
+import { isDemoAccount } from '../lib/demo.ts';
 import { unitCostFromPack } from '../lib/profit.ts';
 import { changeBatchStatus } from './batchStatus.ts';
 import { getBatchBreakEven } from './breakEven.ts';
-import { AttemptLimiter } from './rateLimit.ts';
+import { AttemptLimiter, visitorAddress } from './rateLimit.ts';
 import { renderSampleProof } from './sampleProof.ts';
 import {
   addSampleOrders,
@@ -127,6 +128,12 @@ function validateImageMagicBytes(buf: Buffer): 'png' | 'jpg' | 'webp' | null {
 }
 
 const MINUTE = 60 * 1000;
+// Penyimpanan di hosting 500 MB dan dipakai bersama database, jadi gambar tidak boleh menghabiskannya.
+const MAX_UPLOADS_BYTES = 300 * 1024 * 1024;
+
+function folderSize(dir: string): number {
+  return fs.readdirSync(dir).reduce((sum, name) => sum + fs.statSync(path.join(dir, name)).size, 0);
+}
 
 function sendTooMany(res: Response, waitMs: number, message: string) {
   res.setHeader('Retry-After', Math.ceil(waitMs / 1000));
@@ -135,7 +142,8 @@ function sendTooMany(res: Response, waitMs: number, message: string) {
 
 const PACK_UNIT_ERROR = 'Satuan kemasan tidak cocok dengan satuan stok. Contoh yang benar: beli per kg, stok dalam gram.';
 
-export function createApiRouter(db: DB, uploadsDir: string) {
+/** `restoreDemo`: kembalikan toko contoh setiap hari. Dinyalakan di hosting saja, supaya data uji di laptop tidak hilang. */
+export function createApiRouter(db: DB, uploadsDir: string, options: { restoreDemo?: boolean } = {}) {
   const router = Router();
   const { optionalAuth, requireAuth, requireAdmin } = createAuthMiddleware(db);
 
@@ -143,6 +151,8 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   const failedLogins = new AttemptLimiter(10, 15 * MINUTE);
   // Dapur coba dihitung per alamat; cukup longgar untuk satu ruangan yang memakai Wi-Fi yang sama.
   const newTrials = new AttemptLimiter(30, 60 * MINUTE);
+  const newAccounts = new AttemptLimiter(20, 60 * MINUTE);
+  const newUploads = new AttemptLimiter(40, 60 * MINUTE);
 
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
@@ -152,6 +162,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   // Tanggal data contoh digeser lebih dulu supaya PO contoh tidak ikut tertutup.
   router.use((_req, _res, next) => {
     try {
+      if (options.restoreDemo) restoreDemoData(db);
       refreshDemoDates(db);
       expireUnpaidOrders(db);
       closeEndedBatches(db);
@@ -195,6 +206,12 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     }
     const { email, password, name, phone, role, storeName, storeCity } = parsed.data;
     const normalizedEmail = email.toLowerCase();
+    const address = visitorAddress(req);
+    const waitMs = newAccounts.waitMs(address);
+    if (waitMs > 0) {
+      sendTooMany(res, waitMs, 'Terlalu banyak akun didaftarkan dari jaringan ini.');
+      return;
+    }
 
     try {
       const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
@@ -232,6 +249,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       });
 
       const userId = tx.immediate();
+      newAccounts.record(address);
       const user = loadUserById(db, userId)!;
       startSession(req, res, user);
 
@@ -249,7 +267,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
     }
 
     const normalizedEmail = parsed.data.email.toLowerCase();
-    const attemptKey = `${req.ip}|${normalizedEmail}`;
+    const attemptKey = `${visitorAddress(req)}|${normalizedEmail}`;
     const waitMs = failedLogins.waitMs(attemptKey);
     if (waitMs > 0) {
       sendTooMany(res, waitMs, 'Terlalu banyak percobaan masuk yang salah.');
@@ -293,12 +311,12 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       const ownTrialId = isTrialStore(db, current) ? current : null;
       // Mengulang dapur sendiri tidak menambah dapur baru, jadi tidak ikut dibatasi.
       if (!ownTrialId) {
-        const waitMs = newTrials.waitMs(req.ip ?? '');
+        const waitMs = newTrials.waitMs(visitorAddress(req));
         if (waitMs > 0) {
           sendTooMany(res, waitMs, 'Terlalu banyak dapur contoh dibuat dari jaringan ini.');
           return;
         }
-        newTrials.record(req.ip ?? '');
+        newTrials.record(visitorAddress(req));
       }
       const ownerId = startTrial(db, ownTrialId);
       const user = loadUserById(db, ownerId)!;
@@ -356,6 +374,12 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       sendZodError(res, parsed.error);
       return;
     }
+    const address = visitorAddress(req);
+    const waitMs = newUploads.waitMs(address);
+    if (waitMs > 0) {
+      sendTooMany(res, waitMs, 'Terlalu banyak gambar diunggah dari jaringan ini.');
+      return;
+    }
 
     try {
       const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(parsed.data.dataUrl);
@@ -383,7 +407,13 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         return;
       }
 
+      if (folderSize(uploadsDir) + rawBuf.length > MAX_UPLOADS_BYTES) {
+        res.status(507).json({ error: 'Penyimpanan gambar sedang penuh. Hubungi pengelola TAKAR.' });
+        return;
+      }
+
       fs.writeFileSync(targetPath, rawBuf);
+      newUploads.record(address);
       res.status(201).json({ url: `/uploads/${filename}` });
     } catch (err) {
       handleError(res, err);
@@ -761,6 +791,11 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   });
 
   router.put('/admin/store', requireAdmin, (req: AuthedRequest, res) => {
+    // Kata sandi akun contoh diketahui semua orang, jadi rekening dan nama tokonya tidak boleh diganti.
+    if (isDemoAccount(req.authUser!.email)) {
+      res.status(403).json({ error: 'Profil toko contoh tidak bisa diubah. Daftarkan toko sendiri untuk mengisinya.' });
+      return;
+    }
     const parsed = storeUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       sendZodError(res, parsed.error);
@@ -948,16 +983,28 @@ export function createApiRouter(db: DB, uploadsDir: string) {
   router.delete('/admin/ingredients/:id', requireAdmin, (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
     try {
+      if (!db.prepare('SELECT 1 FROM ingredients WHERE id = ? AND store_id = ?').get(id, req.authUser!.storeId)) {
+        res.status(404).json({ error: 'Bahan baku tidak ditemukan.' });
+        return;
+      }
       const used = db.prepare('SELECT id FROM recipe_ingredients WHERE ingredient_id = ? LIMIT 1').get(id);
       if (used) {
         res.status(409).json({ error: 'Bahan baku sedang dipakai di resep produk. Hapus dari resep terlebih dahulu.' });
         return;
       }
-      const del = db.prepare('DELETE FROM ingredients WHERE id = ? AND store_id = ?').run(id, req.authUser!.storeId);
-      if (del.changes === 0) {
-        res.status(404).json({ error: 'Bahan baku tidak ditemukan.' });
+      const listedIn = db
+        .prepare(
+          `SELECT b.name FROM shopping_list_items sli
+           JOIN shopping_lists sl ON sl.id = sli.shopping_list_id JOIN batches b ON b.id = sl.batch_id
+           WHERE sli.ingredient_id = ? ORDER BY sl.id DESC LIMIT 1`,
+        )
+        .pluck()
+        .get(id);
+      if (listedIn) {
+        res.status(409).json({ error: `Bahan ini tercatat di daftar belanja "${listedIn}", jadi disimpan sebagai riwayat dan tidak bisa dihapus.` });
         return;
       }
+      db.prepare('DELETE FROM ingredients WHERE id = ?').run(id);
       res.json({ ok: true });
     } catch (err) {
       handleError(res, err);

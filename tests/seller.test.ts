@@ -327,8 +327,8 @@ describe('Nomor WhatsApp', () => {
   });
 
   it('aturannya sama di profil toko, karena pembeli menghubungi toko lewat nomor itu', async () => {
-    const sari = await login('sari@takar.test');
-    const save = (whatsapp: string) => call('PUT', '/admin/store', sari, { ...profile('BCA 111222333 a.n. Sari'), whatsapp });
+    const dewi = await registerSeller();
+    const save = (whatsapp: string) => call('PUT', '/admin/store', dewi, { ...profile('BCA 111222333 a.n. Dewi'), whatsapp });
     expect((await save('nomor saya')).status).toBe(400);
     expect((await save('0812-3456-7890')).body.store.whatsapp).toBe('6281234567890');
   });
