@@ -7,6 +7,7 @@ import { getDb } from './src/db/connection.ts';
 import { seedDatabase } from './src/db/seed.ts';
 import { hasPersistentSecret } from './src/server/auth.ts';
 import { createApiRouter } from './src/server/routes.ts';
+import { withShareMeta } from './src/server/shareMeta.ts';
 
 async function startServer() {
   const app = express();
@@ -44,9 +45,10 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      res.type('html').send(withShareMeta(db, indexHtml, req.path, `${req.protocol}://${req.get('host')}`));
     });
   } else {
     const vite = await createViteServer({

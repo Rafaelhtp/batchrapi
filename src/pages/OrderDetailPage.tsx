@@ -135,7 +135,7 @@ export function OrderDetailPage() {
         }),
       });
       toast.success(
-        `Bukti ${nextPaymentType === 'dp' ? 'DP' : 'Pelunasan'} berhasil dikirim untuk verifikasi admin.`,
+        `Bukti ${nextPaymentType === 'dp' ? 'DP' : 'Pelunasan'} berhasil dikirim dan menunggu dicek penjual.`,
       );
       setProofUrl('');
       setNote('');
@@ -153,7 +153,7 @@ export function OrderDetailPage() {
     : order.store_whatsapp
     ? buildWhatsAppLink(
         order.store_whatsapp,
-        `Halo ${order.store_name}, ini konfirmasi pesanan saya di TAKAR:\nKode Order: ${order.code}\nKode Pickup: ${order.pickup_code}\nStatus: ${statusMeta.label}\nTotal: ${formatRupiah(order.total_amount)}`,
+        `Halo ${order.store_name}, ini konfirmasi pesanan saya di TAKAR:\nKode pesanan: ${order.code}\nKode ambil: ${order.pickup_code}\nStatus: ${statusMeta.label}\nTotal: ${formatRupiah(order.total_amount)}`,
       )
     : null;
 
@@ -172,7 +172,7 @@ export function OrderDetailPage() {
           {order.status !== 'cancelled' && (
             <Button size="sm" variant="secondary" onClick={() => setPickupModalOpen(true)}>
               <QrCode className="w-4 h-4" />
-              Lihat Kode Pickup ({order.pickup_code})
+              Lihat Kode Ambil ({order.pickup_code})
             </Button>
           )}
           {waShareHref && (
@@ -183,7 +183,7 @@ export function OrderDetailPage() {
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50 whitespace-nowrap"
             >
               <MessageCircle className="w-4 h-4 text-emerald-600" />
-              {isWhatsApp ? 'Kirim ke Pembeli' : 'Share ke WhatsApp'}
+              {isWhatsApp ? 'Kirim ke Pembeli' : 'Kirim ke WhatsApp'}
             </a>
           )}
         </div>
@@ -340,7 +340,7 @@ export function OrderDetailPage() {
               <RecordPaymentPanel order={order} onRecorded={loadOrder} />
             ) : !isBuyer ? (
               <p className="text-xs text-stone-500">
-                Anda melihat halaman ini sebagai Admin UMKM. Untuk memverifikasi bukti transfer, buka halaman{' '}
+                Anda melihat halaman ini sebagai penjual. Untuk memverifikasi bukti transfer, buka halaman{' '}
                 <Link to="/admin/payments" className="text-primary font-semibold underline">
                   Verifikasi Pembayaran
                 </Link>
@@ -350,11 +350,11 @@ export function OrderDetailPage() {
               <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 font-medium">
                 {order.status === 'cancelled'
                   ? 'Pesanan ini dibatalkan.'
-                  : 'Semua pembayaran telah lunas! Tunjukkan kode pickup saat pengambilan.'}
+                  : 'Semua pembayaran telah lunas! Tunjukkan kode ambil saat pengambilan.'}
               </div>
             ) : hasPendingOfNextType ? (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-                <div className="font-bold">Menunggu Verifikasi Admin</div>
+                <div className="font-bold">Menunggu Dicek Penjual</div>
                 <p>
                   Bukti {nextPaymentType === 'dp' ? 'DP' : 'Pelunasan'} Anda sudah kami terima dan sedang dicek oleh {order.store_name}.
                 </p>

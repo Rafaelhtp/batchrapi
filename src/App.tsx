@@ -17,6 +17,7 @@ import { AdminShoppingListPage } from './pages/admin/AdminShoppingListPage';
 import { AdminPaymentsPage } from './pages/admin/AdminPaymentsPage';
 import { AdminPickupPage } from './pages/admin/AdminPickupPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { TrialPage } from './pages/TrialPage';
 import { TrialGuide } from './components/domain/TrialGuide';
 import { AdminIngredientsPage } from './pages/admin/AdminIngredientsPage';
@@ -75,7 +76,7 @@ export default function App() {
                 <Route path="/admin/ingredients" element={<AdminIngredientsPage />} />
 
                 {/* Fallback */}
-                <Route path="*" element={<LandingPage />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </div>
             <Footer />

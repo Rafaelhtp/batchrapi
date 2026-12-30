@@ -7,6 +7,9 @@ coverage/
 .env*
 !.env.example
 
+# Bukti transfer dan foto yang diunggah pengguna
+uploads/
+
 # Database demo dibuat otomatis saat server pertama kali jalan
 data/*.db
 data/*.db-shm

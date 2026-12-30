@@ -164,7 +164,7 @@ export function AdminBatchesPage() {
       return;
     }
     if (slots.length === 0) {
-      toast.error('Tambahkan minimal 1 slot pengambilan.');
+      toast.error('Tambahkan minimal 1 jam ambil.');
       return;
     }
 
@@ -525,7 +525,7 @@ export function AdminBatchesPage() {
           {/* Pickup Slots Builder */}
           <div className="space-y-2 border-t border-stone-200 pt-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-stone-900">Slot Jadwal Pengambilan</span>
+              <span className="text-xs font-bold text-stone-900">Jam Ambil</span>
               <Button
                 size="sm"
                 variant="outline"
@@ -537,7 +537,7 @@ export function AdminBatchesPage() {
                 }
               >
                 <Plus className="w-3.5 h-3.5" />
-                Tambah Slot
+                Tambah Jam
               </Button>
             </div>
             <div className="space-y-2">
@@ -579,7 +579,7 @@ export function AdminBatchesPage() {
                   />
                   <button
                     type="button"
-                    aria-label="Hapus slot"
+                    aria-label="Hapus jam ambil"
                     onClick={() => setSlots((prev) => prev.filter((_, i) => i !== idx))}
                     className="sm:col-span-1 h-9 flex items-center justify-center text-stone-400 hover:text-red-600"
                   >

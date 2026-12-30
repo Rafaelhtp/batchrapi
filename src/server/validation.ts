@@ -126,24 +126,26 @@ export const createBatchSchema = z.object({
       z.object({
         startTime: z.string().datetime({ offset: true }),
         endTime: z.string().datetime({ offset: true }),
-        capacity: z.number().int().positive('Kapasitas slot harus > 0'),
+        capacity: z.number().int().positive('Kapasitas jam ambil harus > 0'),
       }),
     )
-    .min(1, 'Tambahkan minimal 1 slot pengambilan'),
+    .min(1, 'Tambahkan minimal 1 jam ambil'),
 });
 
 export const updateBatchStatusSchema = z.object({
   status: z.enum(['open', 'closed', 'production', 'done']),
 });
 
+/** Jam ambil dan harga tidak ikut diubah, karena pembeli sudah memesan berdasarkan keduanya. */
 export const updateBatchSchema = z.object({
-  name: z.string().trim().min(3).max(140),
+  name: z.string().trim().min(3, 'Nama PO minimal 3 karakter').max(140),
   closeAt: z.string().datetime({ offset: true }),
-  pickupStart: z.string().datetime({ offset: true }),
-  pickupEnd: z.string().datetime({ offset: true }),
-  maxQuota: z.number().int().positive(),
+  maxQuota: z.number().int().positive('Kuota maksimal harus > 0'),
   dpPercentage: z.number().int().min(10).max(90),
   notes: z.string().trim().max(600).default(''),
+  products: z
+    .array(z.object({ batchProductId: z.number().int().positive(), quota: z.number().int().positive('Kuota produk harus > 0') }))
+    .default([]),
 });
 
 const orderItemsField = z
@@ -176,7 +178,7 @@ const whatsappPhoneField = z
 export const whatsappOrderSchema = z.object({
   customerName: z.string().trim().min(2, 'Nama pembeli minimal 2 karakter').max(100),
   customerPhone: whatsappPhoneField,
-  pickupSlotId: z.number().int().positive('Pilih slot pengambilan'),
+  pickupSlotId: z.number().int().positive('Pilih jam ambil'),
   items: orderItemsField,
   note: z.string().trim().max(400).optional().default(''),
   received: z.enum(['none', 'dp', 'full']).default('none'),
@@ -202,7 +204,7 @@ export const updateOrderStatusSchema = z.object({
 });
 
 export const verifyPickupSchema = z.object({
-  pickupCode: z.string().trim().length(6, 'Kode pickup harus 6 karakter'),
+  pickupCode: z.string().trim().length(6, 'Kode ambil harus 6 karakter'),
 });
 
 export const uploadImageSchema = z.object({

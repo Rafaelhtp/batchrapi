@@ -39,7 +39,7 @@ export function OrdersPage() {
       <div className="max-w-lg mx-auto px-4 py-14">
         <EmptyState
           title="Masuk untuk melihat Pesanan & Tagihan"
-          description="Pantau status verifikasi DP, sisa pelunasan, dan kode pickup pesanan Anda di satu tempat."
+          description="Pantau status verifikasi DP, sisa pelunasan, dan kode ambil pesanan Anda di satu tempat."
           action={<Button onClick={() => navigate('/login?next=/orders')}>Masuk ke Akun</Button>}
         />
       </div>
@@ -110,7 +110,7 @@ export function OrdersPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           title="Belum ada pesanan pada tab ini"
-          description="Jelajahi batch Open PO kuliner rumahan yang sedang buka untuk membuat pesanan baru."
+          description="Lihat PO kuliner rumahan yang sedang buka untuk mulai memesan."
           action={<Button onClick={() => navigate('/')}>Jelajahi Open PO</Button>}
         />
       ) : (
@@ -157,7 +157,7 @@ export function OrdersPage() {
                     )}
                     {hasPendingPayment && (
                       <div className="text-xs text-amber-700">
-                        Bukti transfer sedang menunggu verifikasi admin.
+                        Bukti transfer sedang dicek penjual.
                       </div>
                     )}
                   </div>
@@ -179,14 +179,14 @@ export function OrdersPage() {
                         className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-sun text-stone-950 text-xs font-semibold hover:bg-sun-hover"
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        {order.status === 'dp_paid' ? 'Bayar Pelunasan' : 'Upload Bukti'}
+                        {order.status === 'dp_paid' ? 'Bayar Pelunasan' : 'Unggah Bukti'}
                       </Link>
                     )}
 
                     {(order.status === 'paid' || order.status === 'ready') && (
                       <Button size="sm" variant="secondary" onClick={() => setModalOrder(order)}>
                         <QrCode className="w-3.5 h-3.5" />
-                        Kode Pickup
+                        Kode Ambil
                       </Button>
                     )}
 

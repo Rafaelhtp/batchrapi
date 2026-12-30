@@ -27,7 +27,7 @@ const HERO_FEATURES = [
     icon: Clock,
     href: '#langkah-serahkan',
     title: 'Pilih jam ambil',
-    text: 'Pesanan diambil sesuai slot jam, tanpa antre di depan dapur.',
+    text: 'Pesanan diambil sesuai jamnya, tanpa antre di depan dapur.',
   },
   {
     icon: ShoppingBasket,
@@ -141,7 +141,7 @@ export function LandingPage() {
           <div>
             <h2 className="font-display text-3xl sm:text-4xl text-stone-950">Open PO Tersedia</h2>
             <p className="text-base text-stone-600 mt-1.5">
-              Pilih batch yang sedang buka, amankan kuota sebelum waktu hitung mundur berakhir.
+              Pilih PO yang sedang buka, amankan kuota sebelum waktu hitung mundur berakhir.
             </p>
           </div>
 
@@ -152,8 +152,8 @@ export function LandingPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari batch atau toko..."
-                aria-label="Cari batch atau toko"
+                placeholder="Cari PO atau toko..."
+                aria-label="Cari PO atau toko"
                 className="pl-9 sm:w-56 rounded-full"
               />
             </div>
@@ -217,7 +217,7 @@ export function LandingPage() {
           </div>
         ) : batches.length === 0 ? (
           <EmptyState
-            title="Belum ada batch yang sesuai filter"
+            title="Belum ada PO yang sesuai filter"
             description="Coba ubah filter kota atau status untuk melihat jadwal Open PO lainnya."
             action={
               <button

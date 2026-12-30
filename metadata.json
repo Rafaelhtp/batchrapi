@@ -1,6 +1,0 @@
-{
-  "name": "TAKAR",
-  "description": "Culinary Business Management System: pengelolaan Pre-Order (Open PO) anti-boncos dengan Kalkulasi Bahan Baku Otomatis untuk UMKM Kuliner Rumahan.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

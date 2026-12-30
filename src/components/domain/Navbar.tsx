@@ -207,7 +207,7 @@ export function Navbar() {
               onClick={() => setMobileOpen(false)}
               className="block py-2 text-sm font-semibold text-primary"
             >
-              Dashboard Admin UMKM
+              Dashboard UMKM
             </Link>
           )}
           <div className="pt-2 border-t border-stone-100">

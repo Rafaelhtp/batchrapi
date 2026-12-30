@@ -38,7 +38,7 @@ export function generateUniqueOrderCode(db: DB, now: Date = new Date()): string 
     const existing = db.prepare('SELECT id FROM orders WHERE code = ?').get(candidate);
     if (!existing) return candidate;
   }
-  throw new DomainError('Gagal menghasilkan kode order unik.', 500, 'CODE_GEN_FAILED');
+  throw new DomainError('Gagal menghasilkan kode pesanan unik.', 500, 'CODE_GEN_FAILED');
 }
 
 export function generateUniquePickupCode(db: DB): string {
@@ -51,7 +51,7 @@ export function generateUniquePickupCode(db: DB): string {
     const existing = db.prepare('SELECT id FROM orders WHERE pickup_code = ?').get(code);
     if (!existing) return code;
   }
-  throw new DomainError('Gagal menghasilkan kode pickup unik.', 500, 'PICKUP_CODE_FAILED');
+  throw new DomainError('Gagal menghasilkan kode ambil unik.', 500, 'PICKUP_CODE_FAILED');
 }
 
 export function createNotification(
@@ -195,12 +195,12 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
     const closeMs = Date.parse(batch.close_at);
 
     if (nowMs < openMs) {
-      throw new DomainError('Periode Open PO untuk batch ini belum dibuka.', 409, 'BATCH_NOT_OPEN_YET');
+      throw new DomainError('PO ini belum dibuka.', 409, 'BATCH_NOT_OPEN_YET');
     }
 
     if (nowMs > closeMs) {
       db.prepare(`UPDATE batches SET status = 'closed' WHERE id = ? AND status = 'open'`).run(batch.id);
-      throw new DomainError('Batas waktu pemesanan batch ini sudah berakhir.', 409, 'BATCH_EXPIRED');
+      throw new DomainError('Batas waktu pemesanan PO ini sudah berakhir.', 409, 'BATCH_EXPIRED');
     }
 
     // 3. Validate & merge duplicate batchProductIds in request
@@ -243,7 +243,7 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
         | undefined;
 
       if (!bp || bp.batch_id !== batch.id) {
-        throw new DomainError('Produk tidak tersedia pada batch ini (tidak boleh mencampur batch).', 400, 'BATCH_MISMATCH');
+        throw new DomainError('Produk tidak tersedia di PO ini. Satu pesanan hanya untuk satu PO.', 400, 'BATCH_MISMATCH');
       }
 
       const remainingProductQuota = bp.quota - bp.booked_qty;
@@ -274,7 +274,7 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
     if (totalQtyRequested > remainingBatchQuota) {
       throw new DomainError(
         remainingBatchQuota <= 0
-          ? 'Kuota habis untuk batch ini.'
+          ? 'Kuota PO ini sudah habis.'
           : `Kuota PO tersisa ${remainingBatchQuota}, tidak mencukupi untuk ${totalQtyRequested} item.`,
         409,
         'QUOTA_EXCEEDED',
@@ -293,11 +293,11 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
       | undefined;
 
     if (!slot || slot.batch_id !== batch.id) {
-      throw new DomainError('Slot pengambilan tidak ditemukan untuk batch ini.', 400, 'SLOT_NOT_FOUND');
+      throw new DomainError('Jam ambil tidak ditemukan di PO ini.', 400, 'SLOT_NOT_FOUND');
     }
 
     if (slot.booked_count >= slot.capacity) {
-      throw new DomainError('Slot pengambilan yang dipilih sudah penuh.', 409, 'SLOT_FULL');
+      throw new DomainError('Jam ambil yang dipilih sudah penuh.', 409, 'SLOT_FULL');
     }
 
     // 6. Compute integer Rupiah totals
@@ -367,7 +367,7 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
       )
       .run(slot.id);
     if (slotUpd.changes !== 1) {
-      throw new DomainError('Slot pengambilan yang dipilih sudah penuh.', 409, 'SLOT_FULL');
+      throw new DomainError('Jam ambil yang dipilih sudah penuh.', 409, 'SLOT_FULL');
     }
 
     const batchUpd = db
@@ -378,7 +378,7 @@ export function atomicCheckout(db: DB, buyerId: number, input: CheckoutInput): C
       )
       .run(totalQtyRequested, batch.id, totalQtyRequested);
     if (batchUpd.changes !== 1) {
-      throw new DomainError('Kuota habis untuk batch ini.', 409, 'QUOTA_EXCEEDED');
+      throw new DomainError('Kuota PO ini sudah habis.', 409, 'QUOTA_EXCEEDED');
     }
 
     // 9. Optional initial payment proof attached during checkout
@@ -701,6 +701,78 @@ export function getStoreSetup(db: DB, storeId: number): StoreSetup {
   return { hasBankInfo: row.bank === 1, hasProduct: row.product === 1, hasBatch: row.batch === 1 };
 }
 
+export interface UpdateBatchInput {
+  name: string;
+  closeAt: string;
+  maxQuota: number;
+  dpPercentage: number;
+  notes: string;
+  products: Array<{ batchProductId: number; quota: number }>;
+}
+
+/** Mengubah PO yang belum diproduksi. Kuota tidak bisa lebih kecil dari yang sudah dipesan. */
+export function updateBatch(db: DB, storeId: number, batchId: number, input: UpdateBatchInput, now: Date = new Date()) {
+  const tx = db.transaction(() => {
+    const batch = db
+      .prepare('SELECT status, open_at, close_at, pickup_start, booked_quota FROM batches WHERE id = ? AND store_id = ?')
+      .get(batchId, storeId) as
+      | { status: string; open_at: string; close_at: string; pickup_start: string; booked_quota: number }
+      | undefined;
+    if (!batch) throw new DomainError('PO tidak ditemukan.', 404, 'BATCH_NOT_FOUND');
+    if (batch.status !== 'open' && batch.status !== 'closed') {
+      throw new DomainError('PO yang sudah diproduksi atau selesai tidak bisa diubah.', 409, 'BATCH_LOCKED');
+    }
+    if (input.maxQuota < batch.booked_quota) {
+      throw new DomainError(`Kuota PO tidak boleh kurang dari ${batch.booked_quota} item yang sudah dipesan.`);
+    }
+
+    // Waktu tutup lama yang sudah lewat tetap boleh dibiarkan, supaya nama dan catatannya masih bisa diperbaiki.
+    const closeAt = Date.parse(input.closeAt);
+    if (closeAt !== Date.parse(batch.close_at)) {
+      if (closeAt <= now.getTime()) {
+        throw new DomainError('Waktu tutup itu sudah lewat. Untuk menutup PO sekarang, pakai tombol PO Ditutup.');
+      }
+      if (closeAt <= Date.parse(batch.open_at)) throw new DomainError('Waktu tutup PO harus setelah waktu buka PO.');
+      if (closeAt > Date.parse(batch.pickup_start)) throw new DomainError('PO harus ditutup sebelum jam ambil dimulai.');
+    }
+
+    const findProduct = db.prepare(
+      `SELECT p.name, bp.booked_qty FROM batch_products bp JOIN products p ON p.id = bp.product_id
+       WHERE bp.id = ? AND bp.batch_id = ?`,
+    );
+    const setQuota = db.prepare('UPDATE batch_products SET quota = ? WHERE id = ?');
+    for (const { batchProductId, quota } of input.products) {
+      const product = findProduct.get(batchProductId, batchId) as { name: string; booked_qty: number } | undefined;
+      if (!product) throw new DomainError('Produk tidak ada di PO ini.');
+      if (quota < product.booked_qty) {
+        throw new DomainError(`Kuota ${product.name} tidak boleh kurang dari ${product.booked_qty} yang sudah dipesan.`);
+      }
+      setQuota.run(quota, batchProductId);
+    }
+
+    db.prepare('UPDATE batches SET name = ?, close_at = ?, max_quota = ?, dp_percentage = ?, notes = ? WHERE id = ?').run(
+      input.name,
+      new Date(closeAt).toISOString(),
+      input.maxQuota,
+      input.dpPercentage,
+      input.notes,
+      batchId,
+    );
+    // Sama seperti saat checkout: PO tanpa sisa kuota langsung tertutup.
+    db.prepare(
+      `UPDATE batches SET status = 'closed', closed_by_quota = 1 WHERE id = ? AND status = 'open' AND booked_quota >= max_quota`,
+    ).run(batchId);
+  });
+  tx.immediate();
+}
+
+/** Pukul 00.00 WIB hari ini, dalam UTC seperti waktu yang tersimpan di database. */
+export function startOfTodayWib(now: Date = new Date()): string {
+  const day = 24 * 3600 * 1000;
+  const offset = 7 * 3600 * 1000;
+  return new Date(Math.floor((now.getTime() + offset) / day) * day - offset).toISOString();
+}
+
 /** Menutup PO yang waktu tutupnya sudah lewat, supaya label, filter, dan jumlah "PO Buka" sesuai kenyataan. */
 export function closeEndedBatches(db: DB, now: Date = new Date()): number {
   return db
@@ -778,7 +850,7 @@ export function submitPayment(db: DB, buyerId: number, orderId: number, input: S
       .prepare(`SELECT id FROM payments WHERE order_id = ? AND type = ? AND status = 'pending'`)
       .get(order.id, input.type);
     if (pendingSame) {
-      throw new DomainError('Masih ada bukti pembayaran yang menunggu verifikasi admin.', 409, 'PAYMENT_PENDING');
+      throw new DomainError('Masih ada bukti pembayaran yang menunggu dicek penjual.', 409, 'PAYMENT_PENDING');
     }
 
     const remaining = order.total_amount - order.paid_amount;
@@ -890,7 +962,7 @@ export function verifyPayment(
       `UPDATE payments
        SET status = ?, verified_by = ?, verified_at = ?, note = ?
        WHERE id = ? AND status = 'pending'`,
-    ).run(decision, adminUserId, nowIso, trimmedNote || (decision === 'verified' ? 'Diverifikasi admin' : ''), payment.id);
+    ).run(decision, adminUserId, nowIso, trimmedNote || (decision === 'verified' ? 'Diverifikasi penjual' : ''), payment.id);
 
     let newOrderStatus = payment.order_status;
     let newPaidAmount = payment.paid_amount;
@@ -1159,7 +1231,7 @@ export function generateShoppingList(
 export function verifyPickupCode(db: DB, adminUserId: number, rawCode: string) {
   const code = rawCode.trim().toUpperCase();
   if (!code || code.length !== 6) {
-    throw new DomainError('Kode pickup harus terdiri dari 6 karakter alfanumerik.', 400, 'INVALID_PICKUP_CODE');
+    throw new DomainError('Kode ambil terdiri dari 6 huruf atau angka.', 400, 'INVALID_PICKUP_CODE');
   }
 
   const nowIso = new Date().toISOString();
@@ -1192,10 +1264,10 @@ export function verifyPickupCode(db: DB, adminUserId: number, rawCode: string) {
       | undefined;
 
     if (!order) {
-      throw new DomainError(`Kode pickup "${code}" tidak ditemukan.`, 404, 'PICKUP_NOT_FOUND');
+      throw new DomainError(`Kode ambil "${code}" tidak ditemukan.`, 404, 'PICKUP_NOT_FOUND');
     }
     if (order.store_owner_id !== adminUserId) {
-      throw new DomainError('Kode pickup ini bukan milik toko Anda.', 403, 'FORBIDDEN');
+      throw new DomainError('Kode ambil ini bukan milik toko Anda.', 403, 'FORBIDDEN');
     }
     if (order.status === 'picked_up') {
       throw new DomainError(`Pesanan ${order.code} sudah ditandai diambil sebelumnya.`, 409, 'ALREADY_PICKED_UP');

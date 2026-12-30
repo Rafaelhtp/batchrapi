@@ -52,7 +52,7 @@ const STEPS: Array<{ id: string; name: string; title: string; text: string; Demo
     id: 'langkah-serahkan',
     name: 'Serahkan',
     title: 'Pesanan sampai ke orang yang tepat',
-    text: 'Pembeli datang sesuai slot jam dan menunjukkan kode ambil. Yang belum lunas langsung ketahuan.',
+    text: 'Pembeli datang sesuai jam ambilnya dan menunjukkan kode ambil. Yang belum lunas langsung ketahuan.',
     Demo: PickupDemo,
   },
 ];

@@ -63,7 +63,7 @@ export function AdminPickupPage() {
       setSelectedBatchId(res.selectedBatchId);
       setSlots(res.slots);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat jadwal pickup.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat jadwal ambil.');
     } finally {
       setLoading(false);
     }
@@ -78,7 +78,7 @@ export function AdminPickupPage() {
   const verifyCode = async (rawCode: string) => {
     const clean = rawCode.trim().toUpperCase();
     if (clean.length !== 6) {
-      toast.error('Masukkan tepat 6 karakter kode pickup.');
+      toast.error('Masukkan 6 karakter kode ambil.');
       return;
     }
     setVerifying(true);
@@ -94,7 +94,7 @@ export function AdminPickupPage() {
       setCodeInput('');
       await loadPickup(selectedBatchId ?? undefined);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Kode pickup gagal divalidasi.');
+      toast.error(err instanceof ApiError ? err.message : 'Kode ambil gagal diperiksa.');
     } finally {
       setVerifying(false);
     }
@@ -120,16 +120,16 @@ export function AdminPickupPage() {
 
   return (
     <AdminLayout
-      title="Jadwal & Checklist Pickup"
-      subtitle="Validasi 6 karakter kode pickup pembeli dan pantau serah-terima per slot jam agar tidak tertukar."
+      title="Jadwal Ambil"
+      subtitle="Cocokkan kode ambil pembeli dan pantau pesanan per jam supaya tidak tertukar."
     >
       {/* Quick Pickup Code Validator */}
       <section className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-bold text-stone-900">Verifikasi Kode Pickup Pembeli</h2>
+            <h2 className="text-base font-bold text-stone-900">Periksa Kode Ambil</h2>
             <p className="text-xs text-stone-500">
-              Ketik atau tempel 6 karakter kode pickup dari HP pembeli (contoh: <code className="font-mono font-bold">X6D3Q8</code>).
+              Ketik atau tempel 6 karakter kode ambil dari HP pembeli.
             </p>
           </div>
           {batches.length > 0 && (
@@ -140,7 +140,7 @@ export function AdminPickupPage() {
                 setSelectedBatchId(nextId);
                 void loadPickup(nextId);
               }}
-              aria-label="Pilih batch pickup"
+              aria-label="Pilih PO"
               className="h-9 px-3 text-xs font-semibold bg-white border border-stone-300 rounded-lg text-stone-800"
             >
               {batches.map((b) => (
@@ -159,7 +159,7 @@ export function AdminPickupPage() {
               value={codeInput}
               onChange={(e) => setCodeInput(e.target.value.toUpperCase().slice(0, 6))}
               placeholder="Contoh: X6D3Q8"
-              aria-label="Input 6 karakter kode pickup"
+              aria-label="Input 6 karakter kode ambil"
               className="pl-9 font-mono font-bold tracking-[0.18em] uppercase"
               maxLength={6}
             />
@@ -175,8 +175,8 @@ export function AdminPickupPage() {
         <Skeleton className="h-64 w-full" />
       ) : slots.length === 0 ? (
         <EmptyState
-          title="Belum ada slot pickup"
-          description="Slot pengambilan akan muncul setelah Anda membuat batch Pre-Order."
+          title="Belum ada jam ambil"
+          description="Jam ambil akan muncul setelah Anda membuat PO."
         />
       ) : (
         <div className="space-y-5">
@@ -190,12 +190,12 @@ export function AdminPickupPage() {
                   <span className="text-xs text-stone-500 ml-2">{formatDateWIB(slot.start_time)}</span>
                 </div>
                 <span className="text-xs font-mono tabular-nums font-semibold text-stone-700">
-                  Terisi {slot.booked_count} / {slot.capacity} slot
+                  Terisi {slot.booked_count} dari {slot.capacity}
                 </span>
               </div>
 
               {slot.orders.length === 0 ? (
-                <div className="p-5 text-xs text-stone-500">Belum ada pesanan pada slot jam ini.</div>
+                <div className="p-5 text-xs text-stone-500">Belum ada pesanan pada jam ini.</div>
               ) : (
                 <div className="divide-y divide-stone-100">
                   {slot.orders.map((ord) => {

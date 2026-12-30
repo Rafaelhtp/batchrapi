@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Calculator, MessageCircle, ShoppingCart } from 'lucide-react';
+import { ArrowLeft, Calculator, MessageCircle, Pencil, ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, ApiError } from '../../lib/api';
 import type { BatchBreakEven, BatchListItem, BatchProductItem, BatchStatus, OrderSource, OrderStatus, PickupSlot } from '../../lib/types';
@@ -14,6 +14,8 @@ import {
 } from '../../lib/utils';
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { BreakEvenCard } from '../../components/domain/BreakEvenCard';
+import { EditBatchDialog } from '../../components/domain/EditBatchDialog';
+import { OrderCard } from '../../components/domain/OrderCard';
 import { QuotaBar } from '../../components/domain/QuotaBar';
 import { WhatsAppOrderDialog } from '../../components/domain/WhatsAppOrderDialog';
 import { Button, Dialog, Skeleton } from '../../components/ui/primitives';
@@ -72,6 +74,7 @@ export function AdminBatchDetailPage() {
   const [tab, setTab] = useState<'orders' | 'slots' | 'products'>('orders');
   const [generating, setGenerating] = useState(false);
   const [waOrderOpen, setWaOrderOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<BatchStatus | null>(null);
   const [cancelTarget, setCancelTarget] = useState<BatchOrderRow | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -192,9 +195,15 @@ export function AdminBatchDetailPage() {
   return (
     <AdminLayout
       title={batch.name}
-      subtitle={`Tutup PO: ${formatDateTimeWIB(batch.close_at)} · Pickup: ${formatDateWIB(batch.pickup_start)}`}
+      subtitle={`Tutup PO: ${formatDateTimeWIB(batch.close_at)} · Ambil: ${formatDateWIB(batch.pickup_start)}`}
       action={
         <div className="flex flex-wrap items-center gap-2">
+          {(batch.status === 'open' || batch.status === 'closed') && (
+            <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
+              <Pencil className="w-3.5 h-3.5" />
+              Ubah PO
+            </Button>
+          )}
           {latestSL && (
             <Link
               to={`/admin/batches/${batch.id}/shopping-list`}
@@ -271,7 +280,7 @@ export function AdminBatchDetailPage() {
           {(
             [
               { id: 'orders', label: `Pesanan (${orders.length})` },
-              { id: 'slots', label: `Slot Pickup (${slots.length})` },
+              { id: 'slots', label: `Jam Ambil (${slots.length})` },
               { id: 'products', label: `Produk & Kuota (${products.length})` },
             ] as const
           ).map((t) => (
@@ -297,6 +306,14 @@ export function AdminBatchDetailPage() {
           Input Pesanan WhatsApp
         </Button>
       </div>
+
+      <EditBatchDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSaved={loadDetail}
+        batch={batch}
+        products={products}
+      />
 
       <WhatsAppOrderDialog
         open={waOrderOpen}
@@ -359,11 +376,57 @@ export function AdminBatchDetailPage() {
 
       {tab === 'orders' && (
         <div className="bg-white border border-stone-200 rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
+          <ul className="md:hidden divide-y divide-stone-100">
+            {orders.length === 0 && (
+              <li className="py-8 px-4 text-center text-xs text-stone-500">Belum ada pesanan masuk di PO ini.</li>
+            )}
+            {orders.map((ord) => (
+              <OrderCard
+                key={ord.id}
+                order={ord}
+                info={
+                  <>
+                    Ambil {formatDateWIB(ord.slot_start)}, {formatTimeWIB(ord.slot_start).replace(' WIB', '')}–
+                    {formatTimeWIB(ord.slot_end)}
+                    {ord.status === 'pending_payment' && ord.payment_due_at && !ord.has_pending_proof && (
+                      <div className="mt-0.5">Batas bayar {formatDateTimeWIB(ord.payment_due_at)}</div>
+                    )}
+                  </>
+                }
+                actions={
+                  <>
+                    {ord.status === 'paid' && (
+                      <Button size="sm" onClick={() => void handleMarkOrderReady(ord)}>
+                        Tandai Siap
+                      </Button>
+                    )}
+                    <Link
+                      to={`/orders/${ord.id}`}
+                      className="inline-flex items-center h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+                    >
+                      Detail
+                    </Link>
+                    {ord.status !== 'cancelled' && ord.status !== 'picked_up' && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(ord)}
+                        aria-label={`Batalkan pesanan ${ord.code}`}
+                        className="ml-auto h-9 px-2 text-xs font-semibold text-red-700 hover:underline"
+                      >
+                        Batalkan
+                      </button>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </ul>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
-                  <th className="py-3 px-4">Order</th>
+                  <th className="py-3 px-4">Pesanan</th>
                   <th className="py-3 px-4">Pembeli</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Terbayar / Total</th>
@@ -375,7 +438,7 @@ export function AdminBatchDetailPage() {
                 {orders.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-xs text-stone-500">
-                      Belum ada pesanan masuk pada batch ini.
+                      Belum ada pesanan masuk di PO ini.
                     </td>
                   </tr>
                 ) : (
@@ -455,7 +518,7 @@ export function AdminBatchDetailPage() {
               <QuotaBar
                 booked={slot.booked_count}
                 max={slot.capacity}
-                label="Kapasitas Slot"
+                label="Kapasitas"
                 compact
               />
             </div>

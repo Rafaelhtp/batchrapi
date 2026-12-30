@@ -24,6 +24,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { AdminLayout } from '../../components/domain/AdminLayout';
 import { QuotaGauge, RevenueByBatch } from '../../components/domain/DashboardCharts';
+import { OrderCard } from '../../components/domain/OrderCard';
 import { SetupChecklist } from '../../components/domain/SetupChecklist';
 import { Button, Dialog, Input, Label, Skeleton, Textarea } from '../../components/ui/primitives';
 
@@ -169,7 +170,7 @@ export function AdminDashboardPage() {
       setSetup(res.setup);
       setBatches(batchRes.batches);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat dashboard.');
+      toast.error(err instanceof ApiError ? err.message : 'Gagal memuat ringkasan.');
     } finally {
       setLoading(false);
     }
@@ -287,7 +288,7 @@ export function AdminDashboardPage() {
             />
             <KpiCard
               icon={ClipboardList}
-              label="Order Masuk Hari Ini"
+              label="Pesanan Masuk Hari Ini"
               value={summary.orders_today}
               note="Tidak termasuk yang dibatalkan"
             />
@@ -356,7 +357,7 @@ export function AdminDashboardPage() {
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Cari nama, kode order, pickup..."
+                    placeholder="Cari nama atau kode..."
                     aria-label="Cari pesanan"
                     className="pl-9 sm:w-60 h-9"
                   />
@@ -378,7 +379,34 @@ export function AdminDashboardPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <ul className="md:hidden divide-y divide-stone-100">
+              {filteredOrders.length === 0 && (
+                <li className="py-8 px-4 text-center text-xs text-stone-500">
+                  Tidak ada pesanan yang cocok dengan filter.
+                </li>
+              )}
+              {filteredOrders.map((ord) => (
+                <OrderCard
+                  key={ord.id}
+                  order={ord}
+                  info={
+                    <Link to={`/admin/batches/${ord.batch_id}`} className="hover:text-primary">
+                      {ord.batch_name}
+                    </Link>
+                  }
+                  actions={
+                    <Link
+                      to={`/orders/${ord.id}`}
+                      className="inline-flex items-center h-9 px-3.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50"
+                    >
+                      Detail
+                    </Link>
+                  }
+                />
+              ))}
+            </ul>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm border-collapse">
                 <thead>
                   <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold text-stone-600">
@@ -451,7 +479,7 @@ export function AdminDashboardPage() {
         persistent
         onClose={() => setStoreModalOpen(false)}
         title="Pengaturan Profil Toko UMKM"
-        description="Informasi rekening dan persentase DP default akan tampil saat pembeli checkout."
+        description="Informasi rekening dan persentase DP akan tampil saat pembeli checkout."
       >
         {storeForm && (
           <form onSubmit={handleSaveStore} className="space-y-4">
@@ -486,7 +514,7 @@ export function AdminDashboardPage() {
                 />
               </div>
               <div>
-                <Label htmlFor="st-dp">Default DP (%)</Label>
+                <Label htmlFor="st-dp">Minimal DP (%)</Label>
                 <Input
                   id="st-dp"
                   type="number"

@@ -66,7 +66,7 @@ export function CheckoutPage() {
       <div className="max-w-lg mx-auto px-4 py-14">
         <EmptyState
           title="Masuk untuk menyelesaikan pesanan"
-          description="Akun diperlukan agar status DP, pelunasan, dan kode pickup Anda tersimpan aman."
+          description="Akun diperlukan agar status DP, pelunasan, dan kode ambil Anda tersimpan aman."
           action={
             <Button onClick={() => navigate(`/login?next=/checkout/${batchId}`)}>
               Masuk Sekarang
@@ -91,7 +91,7 @@ export function CheckoutPage() {
       <div className="max-w-xl mx-auto px-4 py-14">
         <EmptyState
           title="Keranjang checkout kosong"
-          description="Pilih produk pada halaman batch terlebih dahulu sebelum menuju checkout."
+          description="Pilih produk di halaman PO dulu, lalu lanjut ke checkout."
           action={
             <Button onClick={() => navigate(batchId ? `/batches/${batchId}` : '/')}>
               Pilih Menu
@@ -105,7 +105,7 @@ export function CheckoutPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSlotId) {
-      toast.error('Silakan pilih jadwal slot pengambilan yang masih tersedia.');
+      toast.error('Pilih jam ambil yang masih tersedia.');
       return;
     }
 
@@ -133,7 +133,7 @@ export function CheckoutPage() {
 
       clearCart();
       void refreshNotifications();
-      toast.success(`Pesanan ${res.code} berhasil dibuat! Kode pickup: ${res.pickupCode}`);
+      toast.success(`Pesanan ${res.code} berhasil dibuat! Kode ambil: ${res.pickupCode}`);
       navigate(`/orders/${res.orderId}`);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -169,7 +169,7 @@ export function CheckoutPage() {
           <section className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
             <h2 className="text-base font-bold text-stone-900">1. Pilih Jadwal Pengambilan</h2>
             <p className="text-xs text-stone-500">
-              Slot terkunci otomatis saat pesanan masuk agar antrean pengambilan tidak menumpuk.
+              Jam yang Anda pilih langsung terkunci saat pesanan masuk.
             </p>
             <PickupSlotPicker
               slots={slots}
@@ -214,7 +214,7 @@ export function CheckoutPage() {
                   {formatRupiah(totalAmount)}
                 </div>
                 <div className="text-xs text-stone-500 mt-1">
-                  Langsung lunas tanpa perlu upload pelunasan lagi.
+                  Langsung lunas tanpa perlu mengunggah pelunasan lagi.
                 </div>
               </button>
             </div>

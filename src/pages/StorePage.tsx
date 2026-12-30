@@ -121,7 +121,7 @@ export function StorePage() {
         <h2 className="text-xl font-extrabold text-stone-950">Jadwal Open PO</h2>
         {batches.length === 0 ? (
           <EmptyState
-            title="Belum ada batch PO"
+            title="Belum ada PO"
             description="Toko ini belum membuka jadwal Pre-Order saat ini."
           />
         ) : (
@@ -135,7 +135,7 @@ export function StorePage() {
 
       {/* Catalog Menu */}
       <section className="space-y-4 border-t border-stone-200 pt-8">
-        <h2 className="text-xl font-extrabold text-stone-950">Katalog Menu Dapur</h2>
+        <h2 className="text-xl font-extrabold text-stone-950">Menu Dapur</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {products.map((prod) => (
             <div key={prod.id} className="bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col">

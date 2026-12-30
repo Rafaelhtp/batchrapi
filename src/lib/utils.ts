@@ -119,7 +119,7 @@ export function fromLocalWIBToIso(localInput: string): string {
 
 export function isSafeDisplayUrl(url: string | null | undefined): boolean {
   if (!url) return false;
-  if (url.startsWith('/uploads/') || url.startsWith('/src/assets/images/') || url.startsWith('/api/trial/proofs/')) {
+  if (url.startsWith('/uploads/') || url.startsWith('/src/assets/images/') || url.startsWith('/api/sample-proofs/')) {
     return !url.includes('..');
   }
   try {

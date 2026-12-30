@@ -41,7 +41,7 @@ export function BatchDetailPage() {
       setSlots(res.pickupSlots);
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat detail batch.');
+      setError(err instanceof Error ? err.message : 'Gagal memuat detail PO.');
     } finally {
       setLoading(false);
     }
@@ -135,7 +135,7 @@ export function BatchDetailPage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-stone-900"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Kembali ke Katalog Open PO
+          Kembali ke Daftar PO
         </Link>
         <Button size="sm" variant="ghost" onClick={() => void loadBatch()}>
           <RefreshCw className="w-3.5 h-3.5" />
@@ -268,7 +268,7 @@ export function BatchDetailPage() {
           {/* Available Pickup Slots */}
           <section className="space-y-3">
             <div>
-              <h2 className="text-lg font-extrabold text-stone-950">Slot Jadwal Pengambilan</h2>
+              <h2 className="text-lg font-extrabold text-stone-950">Jam Ambil</h2>
               <p className="text-xs text-stone-500 mt-0.5">
                 Anda akan memilih salah satu jam pengambilan berikut pada halaman checkout.
               </p>
@@ -291,7 +291,7 @@ export function BatchDetailPage() {
               </p>
             ) : !isCurrentBatchInCart || cart.items.length === 0 ? (
               <p className="text-sm text-stone-500">
-                Tambahkan menu di sebelah kiri untuk memulai pesanan. Keranjang hanya berlaku untuk 1 batch agar jadwal pickup tetap rapi.
+                Tambahkan menu di sebelah kiri untuk memulai pesanan. Keranjang hanya berlaku untuk 1 PO agar jadwal ambilnya tetap rapi.
               </p>
             ) : (
               <>
@@ -338,7 +338,7 @@ export function BatchDetailPage() {
         open={Boolean(conflictItem)}
         onClose={() => setConflictItem(null)}
         title="Ganti PO di Keranjang?"
-        description="Satu pesanan hanya boleh berasal dari 1 batch Pre-Order (tidak bisa mencampur batch)."
+        description="Satu pesanan hanya boleh berasal dari 1 PO."
       >
         <div className="space-y-4">
           <p className="text-sm text-stone-600">
