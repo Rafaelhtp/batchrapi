@@ -227,6 +227,7 @@ export interface ShoppingListItemRow {
   stock_qty: number;
   to_buy_qty: number;
   estimated_cost: number;
+  reserved_qty: number;
   live_stock?: number;
 }
 

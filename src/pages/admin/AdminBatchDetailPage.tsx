@@ -36,28 +36,47 @@ interface BatchOrderRow {
   slot_end: string;
 }
 
-const STATUS_CONFIRM: Record<BatchStatus, { title: string; detail: string; action: string }> = {
-  open: {
-    title: 'Buka PO ini lagi?',
-    detail: 'Pembeli bisa memesan lagi selama kuota masih ada dan waktu tutupnya belum lewat.',
-    action: 'Ya, Buka PO',
-  },
-  closed: {
-    title: 'Tutup PO sekarang?',
-    detail: 'Pembeli tidak bisa memesan lagi. Setelah ditutup, Anda bisa membuat daftar belanja.',
-    action: 'Ya, Tutup PO',
-  },
-  production: {
-    title: 'Mulai produksi?',
-    detail: 'PO ditandai sedang dibuat dan pembeli tidak bisa memesan lagi.',
-    action: 'Ya, Mulai Produksi',
-  },
-  done: {
+/** Penjelasan sebelum status PO diubah, termasuk akibatnya pada stok dan laba. */
+function getStatusConfirm(from: BatchStatus, to: BatchStatus): { title: string; detail: string; action: string } {
+  const stockTaken = from === 'production' || from === 'done';
+  const stockReturned = stockTaken ? ' Stok bahan yang sudah dipotong akan dikembalikan.' : '';
+  if (to === 'open') {
+    return {
+      title: 'Buka PO ini lagi?',
+      detail: `Pembeli bisa memesan lagi selama kuota masih ada dan waktu tutupnya belum lewat.${stockReturned}`,
+      action: 'Ya, Buka PO',
+    };
+  }
+  if (to === 'closed') {
+    return stockTaken
+      ? {
+          title: 'Kembalikan ke PO Ditutup?',
+          detail: `Pakai ini kalau produksinya batal atau statusnya salah tekan.${stockReturned}`,
+          action: 'Ya, Kembalikan',
+        }
+      : {
+          title: 'Tutup PO sekarang?',
+          detail: 'Pembeli tidak bisa memesan lagi. Setelah ditutup, Anda bisa membuat daftar belanja.',
+          action: 'Ya, Tutup PO',
+        };
+  }
+  if (to === 'production') {
+    return {
+      title: 'Mulai produksi?',
+      detail: stockTaken
+        ? 'PO kembali ditandai sedang dibuat. Labanya dihitung lagi dengan harga bahan terbaru.'
+        : 'Stok bahan langsung dikurangi sesuai resep, dan pembeli tidak bisa memesan lagi.',
+      action: 'Ya, Mulai Produksi',
+    };
+  }
+  return {
     title: 'Tandai PO selesai?',
-    detail: 'Pastikan semua pesanan sudah diambil dan pembayarannya lunas.',
+    detail: `Pastikan semua pesanan sudah diambil dan pembayarannya lunas.${
+      stockTaken ? '' : ' Stok bahan dikurangi sesuai resep.'
+    } Setelah selesai, labanya dikunci dan tidak berubah walau harga bahan naik.`,
     action: 'Ya, Selesai',
-  },
-};
+  };
+}
 
 export function AdminBatchDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -190,6 +209,7 @@ export function AdminBatchDetailPage() {
     );
   }
 
+  const statusConfirm = pendingStatus && getStatusConfirm(batch.status, pendingStatus);
   const canGenerateBoM = batch.status === 'closed' || batch.status === 'production';
 
   return (
@@ -272,7 +292,14 @@ export function AdminBatchDetailPage() {
         <QuotaBar booked={batch.booked_quota} max={batch.max_quota} />
       </section>
 
-      {breakEven && <BreakEvenCard batchId={batch.id} data={breakEven} onChange={setBreakEven} />}
+      {breakEven && (
+        <BreakEvenCard
+          batchId={batch.id}
+          data={breakEven}
+          locked={batch.status === 'done'}
+          onChange={setBreakEven}
+        />
+      )}
 
       {/* Tabs */}
       <div id="pesanan" className="scroll-mt-20 flex flex-wrap items-center justify-between gap-3">
@@ -327,9 +354,9 @@ export function AdminBatchDetailPage() {
       <Dialog
         open={pendingStatus !== null}
         onClose={() => setPendingStatus(null)}
-        title={pendingStatus ? STATUS_CONFIRM[pendingStatus].title : ''}
+        title={statusConfirm?.title ?? ''}
       >
-        <p className="text-sm text-stone-700">{pendingStatus && STATUS_CONFIRM[pendingStatus].detail}</p>
+        <p className="text-sm text-stone-700">{statusConfirm?.detail}</p>
         <div className="flex justify-end gap-2 pt-5">
           <Button variant="outline" onClick={() => setPendingStatus(null)}>
             Batal
@@ -340,7 +367,7 @@ export function AdminBatchDetailPage() {
               setPendingStatus(null);
             }}
           >
-            {pendingStatus && STATUS_CONFIRM[pendingStatus].action}
+            {statusConfirm?.action}
           </Button>
         </div>
       </Dialog>

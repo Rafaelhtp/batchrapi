@@ -111,6 +111,11 @@ export function ShoppingListTable({
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-stone-600 whitespace-nowrap">
                       {formatQty(item.stock_qty)} {item.unit}
+                      {item.reserved_qty > 0 && (
+                        <div className="font-sans text-xs text-stone-500">
+                          {formatQty(item.reserved_qty)} {item.unit} untuk PO lain
+                        </div>
+                      )}
                     </td>
                     <td
                       className={`py-3 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap ${

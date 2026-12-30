@@ -341,9 +341,11 @@ export function seedDatabase(db: DB, options: { forceReset?: boolean; now?: Date
     setCosts.run(35000, 70000, 15000, batchOpenRinaId);
 
     // 7. Batch Products
-    const insertBp = db.prepare('INSERT INTO batch_products (batch_id, product_id, quota) VALUES (?, ?, ?)');
+    const insertBp = db.prepare(
+      'INSERT INTO batch_products (batch_id, product_id, price_override, quota) SELECT ?, id, price, ? FROM products WHERE id = ?',
+    );
     const addProduct = (batchId: number, productId: number, quota: number) =>
-      Number(insertBp.run(batchId, productId, quota).lastInsertRowid);
+      Number(insertBp.run(batchId, quota, productId).lastInsertRowid);
 
     const openLapis = addProduct(batchOpenSariId, prodKueLapis, 32);
     const openBolu = addProduct(batchOpenSariId, prodBoluPandan, 18);

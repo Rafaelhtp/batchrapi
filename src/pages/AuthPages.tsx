@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { whatsappPhoneField } from '../lib/phone';
 import { HERO_IMAGE_URL } from '../lib/utils';
 import { Button, Input, Label } from '../components/ui/primitives';
 
@@ -186,7 +187,7 @@ export function RegisterPage() {
       .object({
         name: z.string().trim().min(2, 'Nama minimal 2 karakter'),
         email: z.string().trim().email('Format email tidak valid'),
-        phone: z.string().trim().min(8, 'Nomor WhatsApp minimal 8 digit'),
+        phone: whatsappPhoneField,
         password: z.string().min(6, 'Kata sandi minimal 6 karakter'),
       })
       .safeParse({ name, email, phone, password });
@@ -285,9 +286,10 @@ export function RegisterPage() {
             <Input
               id="reg-phone"
               required
+              type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="62812xxxxxxx"
+              placeholder="Contoh: 081234567890"
             />
           </div>
         </div>

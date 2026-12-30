@@ -11,10 +11,13 @@ import { OperatingCostFields, totalCosts } from './OperatingCostFields';
 export function BreakEvenCard({
   batchId,
   data,
+  locked,
   onChange,
 }: {
   batchId: number;
   data: BatchBreakEven;
+  /** PO sudah selesai, jadi modal per itemnya tidak lagi mengikuti harga bahan */
+  locked: boolean;
   onChange: (next: BatchBreakEven) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -146,6 +149,7 @@ export function BreakEvenCard({
       <p className="text-xs text-stone-500">
         Hanya menghitung pesanan yang DP-nya sudah diverifikasi.
         {data.pendingItems > 0 && ` ${data.pendingItems} item lain masih menunggu pembayaran.`}
+        {locked && ' Modal bahannya dikunci saat PO selesai, jadi laba ini tidak berubah walau harga bahan naik.'}
       </p>
     </section>
   );

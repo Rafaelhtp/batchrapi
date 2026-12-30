@@ -362,6 +362,9 @@ export function AdminProductsPage() {
                 {Number(price) > 0 && (
                   <p className="text-xs text-stone-500 mt-1 tabular-nums">{formatRupiah(Number(price))}</p>
                 )}
+                {editingId !== null && (
+                  <p className="text-xs text-stone-500 mt-1">Harga baru berlaku untuk PO berikutnya.</p>
+                )}
               </div>
               <div>
                 <Label htmlFor="p-unit">Satuan Jual</Label>

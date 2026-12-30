@@ -18,6 +18,7 @@ Banyak dapur rumahan baru tahu rugi setelah PO selesai. TAKAR menghitungnya **se
 - **Sebelum PO dibuka**, formulir menampilkan berapa item yang harus terjual supaya balik modal, dan laba jika kuotanya habis. Biaya gas, upah, dan bensin ikut dihitung.
 - **Peringatan muncul** jika harga jual tidak menutup modal, titik balik modal melebihi kuota, atau modalnya belum diisi. PO tetap bisa dibuka setelah penjual mengonfirmasi.
 - **Selama PO berjalan**, halaman PO menunjukkan progres balik modal dari pesanan yang DP-nya sudah diverifikasi. Uang yang sudah diterima dan yang belum lunas ditulis terpisah.
+- **Setelah PO selesai**, modal per item dikunci (`batch_products.locked_hpp`), jadi laba PO lama tidak berubah saat harga bahan naik.
 
 ```
 modal per item   = total harga bahan dalam resep / jumlah hasil resep
@@ -33,7 +34,7 @@ Jika PO berisi beberapa produk, komposisinya mengikuti perbandingan kuota tiap p
 
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + komponen UI bergaya shadcn/ui (`Young Serif` untuk judul, `Source Sans 3` untuk teks dan angka dengan `tabular-nums`, mobile-first hingga `375px`).
 - **Backend**: Express + TypeScript (`server.ts`) dengan validasi **Zod** di seluruh *boundary* API & formulir, autentikasi email/password (`scrypt` + token sesi HMAC-SHA256 dalam cookie `httpOnly`, `SameSite=Lax`, berlaku 7 hari), dan RBAC ketat (`buyer` vs `admin`).
-- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih karena cukup satu berkas tanpa server database terpisah, sehingga murah dijalankan untuk UMKM. Berisi **15 tabel relasional** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* jam ambil.
+- **Database**: **SQLite (`better-sqlite3`, mode WAL)** — dipilih karena cukup satu berkas tanpa server database terpisah, sehingga murah dijalankan untuk UMKM. Berisi **16 tabel relasional** dengan `PRAGMA foreign_keys = ON` dan transaksi eksklusif `BEGIN IMMEDIATE` (setara `SELECT ... FOR UPDATE`) untuk anti *over-order* & anti *race condition* jam ambil.
 - **Health Check**: `GET /api/health` mengembalikan status koneksi DB, engine, jumlah entitas, dan versi aplikasi.
 
 ---
@@ -43,18 +44,19 @@ Jika PO berisi beberapa produk, komposisinya mengikuti perbandingan kuota tiap p
 1. `users` — akun pembeli & penjual (`buyer` dan `admin`)
 2. `stores` — profil dapur UMKM, kota, WhatsApp, rekening, persentase DP bawaan
 3. `products` — katalog menu per toko
-4. `ingredients` — daftar bahan baku, satuan, stok terkini, dan harga satuan (integer Rupiah)
+4. `ingredients` — daftar bahan baku, satuan, stok terkini, dan harga satuan
 5. `recipes` — resep dasar 1-to-1 dengan produk (`yield_qty`, `yield_unit`)
 6. `recipe_ingredients` — komposisi bahan baku per resep (BoM)
 7. `batches` — siklus Open PO (`open`, `closed`, `production`, `done`), kuota maksimal & terpesan
-8. `batch_products` — alokasi kuota & harga khusus per produk di dalam batch
+8. `batch_products` — alokasi kuota, harga jual yang dikunci saat PO dibuat, dan modal per item yang dikunci saat PO selesai
 9. `pickup_slots` — jendela jam pengambilan & kapasitas per slot
 10. `orders` — pesanan dengan `code` unik, `pickup_code` 6 karakter unik, `idempotency_key`, nominal Rupiah bulat, batas waktu bayar (`payment_due_at`), dan asal pesanan (`source`: `app` atau `whatsapp`)
 11. `order_items` — rincian produk per pesanan
 12. `payments` — buku besar DP & pelunasan (`pending`, `verified`, `rejected`) dengan bukti transfer
 13. `shopping_lists` — snapshot daftar belanja BoM yang auditable
-14. `shopping_list_items` — rincian kebutuhan produksi, stok snapshot, wajib beli, dan estimasi biaya
-15. `notifications` — notifikasi in-app (pesanan baru, verifikasi pembayaran, pengingat PO tutup < 1 jam)
+14. `shopping_list_items` — rincian kebutuhan produksi, stok snapshot, stok yang dijatah untuk PO lain, wajib beli, dan estimasi biaya
+15. `batch_stock_usage` — bahan yang sudah dipotong dari stok saat PO diproduksi, supaya bisa dikembalikan jika batal
+16. `notifications` — notifikasi in-app (pesanan baru, verifikasi pembayaran, pengingat PO tutup < 1 jam)
 
 ---
 
@@ -82,7 +84,7 @@ Jika PO berisi beberapa produk, komposisinya mengikuti perbandingan kuota tiap p
 - **Input pesanan WhatsApp**: penjual mencatat nama, nomor, dan pesanan dari halaman **Kelola PO**. Pembeli tidak perlu akun. Pesanan memakai checkout atomik yang sama, jadi kuota dan slotnya ikut terkunci. `orders.buyer_id` berisi akun penjual yang mencatat; data pembeli ada di `customer_name` dan `customer_phone`.
 - **Batas waktu DP**: diatur per PO (`batches.dp_deadline_hours`, default 24 jam). Pesanan yang lewat batas dibatalkan pada permintaan API berikutnya, sebelum data kuota dibaca, lalu kuota produk, PO, dan slotnya dikembalikan.
 - **Tidak ikut dibatalkan**: pesanan dengan bukti transfer yang masih menunggu verifikasi, dan pesanan lama tanpa `payment_due_at`. Jika bukti ditolak, pembeli punya waktu minimal 3 jam (atau sesuai batas PO jika lebih pendek) untuk mengunggah ulang.
-- **Mengubah PO**: selama belum diproduksi, penjual bisa memperbaiki nama, waktu tutup, kuota, dan catatan. Kuota tidak bisa lebih kecil dari yang sudah dipesan. Harga dan jam ambil dikunci karena pembeli memesan berdasarkan keduanya.
+- **Mengubah PO**: selama belum diproduksi, penjual bisa memperbaiki nama, waktu tutup, kuota, dan catatan. Kuota tidak bisa lebih kecil dari yang sudah dipesan. Harga dan jam ambil dikunci karena pembeli memesan berdasarkan keduanya; mengubah harga produk hanya berlaku untuk PO berikutnya.
 - **PO dibuka lagi** jika tertutup karena kuota habis lalu kuotanya kembali, selama waktu tutup belum lewat dan daftar belanja belum dibuat.
 
 ### Alur BoM Engine (Daftar Belanja Otomatis)
@@ -98,12 +100,18 @@ Jika PO berisi beberapa produk, komposisinya mengikuti perbandingan kuota tiap p
   Agregasi per ingredient_id
           │
           ▼
-  to_buy_qty     = MAX(0, required_qty - ingredients.current_stock)
+  stock_qty      = ingredients.current_stock - bahan yang sudah dijatah untuk PO lain
+  to_buy_qty     = MAX(0, required_qty - stock_qty)
   estimated_cost = CEIL(to_buy_qty * ingredients.unit_cost)
           │
           ▼
   Simpan snapshot ke shopping_lists & shopping_list_items (Export CSV / Cetak)
+          │
+          ▼
+  Status PO → production: current_stock dikurangi sesuai resep (dikembalikan jika batal)
 ```
+
+Jika dua PO memakai bahan yang sama, PO yang daftar belanjanya dibuat lebih dulu didahulukan memakai stok. Aturan perubahan status ada di `src/server/batchStatus.ts`, dengan test di `tests/batchLock.test.ts`.
 
 ---
 
@@ -111,7 +119,7 @@ Jika PO berisi beberapa produk, komposisinya mengikuti perbandingan kuota tiap p
 
 ```bash
 # 1. Install dependensi (versinya persis seperti di package-lock.json)
-npm ci --ignore-scripts
+npm ci
 
 # 2. (Opsional) Salin environment variables
 cp .env.example .env
@@ -130,6 +138,15 @@ npm test
 npm run lint
 npm run build
 ```
+
+### Menjalankan di Hosting
+
+`Dockerfile` memasang, membangun, dan menjalankan aplikasi di hosting yang mendukung Docker (misalnya Railway). Yang perlu diatur:
+
+1. Pasang **penyimpanan permanen** (volume) di folder `/data`. Database dan bukti transfer disimpan di sana.
+2. Isi variabel **`SESSION_SECRET`** dengan kunci acak. Cara membuatnya ada di `.env.example`.
+
+Saat pertama kali menyala, database kosong otomatis diisi data contoh. Untuk memeriksa apakah server hidup, buka `/api/health`.
 
 ---
 

@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { whatsappPhoneField } from '../lib/phone.ts';
 
 export const registerSchema = z.object({
   email: z.string().trim().email('Format email tidak valid'),
   password: z.string().min(6, 'Password minimal 6 karakter').max(100),
   name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(100),
-  phone: z.string().trim().min(8, 'Nomor WhatsApp minimal 8 digit').max(25),
+  phone: whatsappPhoneField,
   role: z.enum(['buyer', 'admin']),
   storeName: z.string().trim().min(2).max(100).optional(),
   storeCity: z.string().trim().min(2).max(60).optional(),
@@ -19,7 +20,7 @@ export const storeUpdateSchema = z.object({
   name: z.string().trim().min(2, 'Nama toko minimal 2 karakter').max(100),
   city: z.string().trim().min(2, 'Kota minimal 2 karakter').max(60),
   description: z.string().trim().max(500).default(''),
-  whatsapp: z.string().trim().min(8, 'Nomor WhatsApp minimal 8 digit').max(25),
+  whatsapp: whatsappPhoneField,
   logoUrl: z.string().trim().max(500).optional().default(''),
   dpPercentage: z.number().int().min(10).max(90),
   bankInfo: z.string().trim().min(5, 'Info rekening wajib diisi').max(200),
@@ -166,14 +167,6 @@ export const checkoutSchema = z.object({
   proofUrl: z.string().trim().max(500).optional(),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
 });
-
-/** Menyeragamkan 0812..., 812..., dan +62 812-... menjadi 62812... */
-const whatsappPhoneField = z
-  .string()
-  .trim()
-  .regex(/^[0-9+\-\s().]+$/, 'Nomor WhatsApp hanya boleh berisi angka')
-  .transform((raw) => raw.replace(/\D/g, '').replace(/^0+/, '62').replace(/^8/, '628'))
-  .refine((digits) => /^\d{10,15}$/.test(digits), 'Nomor WhatsApp tidak valid. Contoh: 081234567890');
 
 export const whatsappOrderSchema = z.object({
   customerName: z.string().trim().min(2, 'Nama pembeli minimal 2 karakter').max(100),

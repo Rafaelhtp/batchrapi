@@ -18,7 +18,7 @@ export function getBatchBreakEven(db: DB, batchId: number): BatchBreakEven {
   // Hanya pesanan yang DP-nya sudah diverifikasi yang dianggap terjual, sama seperti daftar belanja.
   const rows = db
     .prepare(
-      `SELECT bp.product_id, bp.quota, p.name, p.estimated_cost, COALESCE(bp.price_override, p.price) as price,
+      `SELECT bp.product_id, bp.quota, bp.locked_hpp, p.name, p.estimated_cost, COALESCE(bp.price_override, p.price) as price,
               r.id as recipe_id, r.yield_qty,
               COALESCE(SUM(CASE WHEN o.status IN ('dp_paid', 'paid', 'ready', 'picked_up') THEN oi.qty END), 0) as sold_qty,
               COALESCE(SUM(CASE WHEN o.status IN ('dp_paid', 'paid', 'ready', 'picked_up') THEN oi.subtotal END), 0) as revenue,
@@ -35,6 +35,7 @@ export function getBatchBreakEven(db: DB, batchId: number): BatchBreakEven {
     .all(batchId) as Array<{
     product_id: number;
     quota: number;
+    locked_hpp: number | null;
     name: string;
     estimated_cost: number | null;
     price: number;
@@ -59,15 +60,15 @@ export function getBatchBreakEven(db: DB, batchId: number): BatchBreakEven {
      WHERE ri.recipe_id = ?`,
   );
 
-  const costed = rows.map((row) => ({
-    ...row,
-    ...resolveProductCost(
+  const costed = rows.map((row) => {
+    const cost = resolveProductCost(
       row.recipe_id !== null && row.yield_qty !== null
         ? { yieldQty: row.yield_qty, ingredients: ingredientStmt.all(row.recipe_id) as CostIngredient[] }
         : null,
       row.estimated_cost,
-    ),
-  }));
+    );
+    return { ...row, ...(row.locked_hpp === null ? cost : { ...cost, hpp: row.locked_hpp, problem: null }) };
+  });
 
   return {
     ...calculateProgress(
@@ -88,4 +89,14 @@ export function getBatchBreakEven(db: DB, batchId: number): BatchBreakEven {
       source: c.source,
     })),
   };
+}
+
+/** Menyimpan modal per item yang berlaku saat ini. Produk yang modalnya belum diisi tetap bisa dilengkapi nanti. */
+export function lockBatchCosts(db: DB, batchId: number) {
+  const lock = db.prepare('UPDATE batch_products SET locked_hpp = ? WHERE batch_id = ? AND product_id = ?');
+  for (const product of getBatchBreakEven(db, batchId).products) lock.run(product.hpp, batchId, product.productId);
+}
+
+export function unlockBatchCosts(db: DB, batchId: number) {
+  db.prepare('UPDATE batch_products SET locked_hpp = NULL WHERE batch_id = ?').run(batchId);
 }

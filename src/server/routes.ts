@@ -15,6 +15,7 @@ import {
   type AuthedRequest,
 } from './auth.ts';
 import { unitCostFromPack } from '../lib/profit.ts';
+import { changeBatchStatus } from './batchStatus.ts';
 import { getBatchBreakEven } from './breakEven.ts';
 import { AttemptLimiter } from './rateLimit.ts';
 import { renderSampleProof } from './sampleProof.ts';
@@ -1303,12 +1304,13 @@ export function createApiRouter(db: DB, uploadsDir: string) {
         );
         for (const prod of d.products) {
           const owned = db
-            .prepare('SELECT id FROM products WHERE id = ? AND store_id = ?')
-            .get(prod.productId, storeId);
+            .prepare('SELECT price FROM products WHERE id = ? AND store_id = ?')
+            .get(prod.productId, storeId) as { price: number } | undefined;
           if (!owned) {
             throw new DomainError('Produk yang dipilih bukan milik toko Anda.', 400);
           }
-          insertBp.run(batchId, prod.productId, prod.priceOverride ?? null, prod.quota);
+          // Harga disalin ke PO, supaya mengubah harga produk hanya berlaku untuk PO berikutnya.
+          insertBp.run(batchId, prod.productId, prod.priceOverride ?? owned.price, prod.quota);
         }
 
         const insertSlot = db.prepare(
@@ -1408,22 +1410,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       return;
     }
     try {
-      if (parsed.data.status === 'open') {
-        const batch = db
-          .prepare('SELECT close_at FROM batches WHERE id = ? AND store_id = ?')
-          .get(batchId, req.authUser!.storeId) as { close_at: string } | undefined;
-        if (batch && Date.parse(batch.close_at) <= Date.now()) {
-          res.status(409).json({ error: 'Waktu tutup PO ini sudah lewat. Perbaiki dulu lewat tombol Ubah PO, lalu buka lagi.' });
-          return;
-        }
-      }
-      const upd = db
-        .prepare('UPDATE batches SET status = ?, closed_by_quota = 0 WHERE id = ? AND store_id = ?')
-        .run(parsed.data.status, batchId, req.authUser!.storeId);
-      if (upd.changes === 0) {
-        res.status(404).json({ error: 'PO tidak ditemukan.' });
-        return;
-      }
+      changeBatchStatus(db, req.authUser!.storeId!, batchId, parsed.data.status);
       res.json({ ok: true, status: parsed.data.status });
     } catch (err) {
       handleError(res, err);
@@ -1480,7 +1467,7 @@ export function createApiRouter(db: DB, uploadsDir: string) {
       const items = latest
         ? db
             .prepare(
-              `SELECT sli.id, sli.ingredient_id, sli.required_qty, sli.stock_qty, sli.to_buy_qty, sli.estimated_cost,
+              `SELECT sli.id, sli.ingredient_id, sli.required_qty, sli.stock_qty, sli.reserved_qty, sli.to_buy_qty, sli.estimated_cost,
                       ing.name as ingredient_name, ing.unit, ing.unit_cost, ing.current_stock as live_stock
                FROM shopping_list_items sli
                JOIN ingredients ing ON ing.id = sli.ingredient_id

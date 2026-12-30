@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import { getDb } from './src/db/connection.ts';
 import { seedDatabase } from './src/db/seed.ts';
 import { hasPersistentSecret } from './src/server/auth.ts';
@@ -12,7 +11,7 @@ import { withShareMeta } from './src/server/shareMeta.ts';
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
-  const uploadsDir = path.resolve(process.cwd(), 'uploads');
+  const uploadsDir = path.resolve(process.env.UPLOADS_DIR || 'uploads');
 
   // Initialize relational DB & seed demo data if empty
   const db = getDb();
@@ -51,6 +50,8 @@ async function startServer() {
       res.type('html').send(withShareMeta(db, indexHtml, req.path, `${req.protocol}://${req.get('host')}`));
     });
   } else {
+    // Dimuat hanya saat pengembangan, supaya server produksi hemat memori.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
